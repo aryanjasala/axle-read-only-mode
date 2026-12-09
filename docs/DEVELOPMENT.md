@@ -24,6 +24,7 @@ There is no build step: the PHP runs as written, and the scripts in `assets/` us
 | `composer test` | PHPUnit unit tests |
 | `npm run test:e2e` | Playwright end-to-end tests against the Docker site, in headless Chrome, including the accessibility checks |
 | `npm run test:e2e:legs` | The end-to-end tests on every WordPress and PHP version CI runs them on, one after the other (`bin/e2e-legs.sh`) |
+| `npm run test:e2e:multisite` | The network tests in `tests/e2e-multisite/` against the multisite Docker network (`npm run env:multisite:start` first) |
 | `npm run plugin-check` | Builds the zip and runs the WordPress.org Plugin Check on it in the Docker site, like CI does (`bin/plugin-check.sh`) |
 | `npm run screenshots` | Regenerates the screenshots in `.wordpress-org/` |
 | `npm run demo` | Records the README demo GIF in `.github/media/` (needs ffmpeg) |
@@ -35,15 +36,17 @@ There is no build step: the PHP runs as written, and the scripts in `assets/` us
 - **Unit tests** (`tests/Unit/`) mock WordPress functions with [Brain Monkey](https://giuseppe-mazzapica.gitbook.io/brain-monkey/), so they need no database and run in about a second. CI runs them on PHP 7.4, 8.0, 8.1, 8.2, 8.3 and 8.4.
 - **End-to-end tests** (`tests/e2e/`) drive the real wp-admin in Chrome. Each test checks the outcome in the database through WP-CLI as well as on screen. The run empties the site's content before it starts, so point it only at the throwaway Docker site.
 - **Accessibility checks** (`tests/e2e/a11y.spec.js`) run with the end-to-end tests. They open every screen in `tests/e2e/a11y-screens.json` and run [axe-core](https://github.com/dequelabs/axe-core) on the plugin's own markup. Serious and critical findings fail the test; moderate and minor ones are only printed.
+- **Network tests** (`tests/e2e-multisite/`) run on a multisite network of three sites: network freezes, a freeze on chosen sites, the network log, allow-list and email, Site Health, and the plugin active on one site only. The network has its own Docker stack on http://localhost:8921, so it runs next to the single site. `npm run env:multisite:start`, then `npm run test:e2e:multisite`. `npm run env:multisite:stop` removes it.
 
 ### Every WordPress version CI tests
 
-CI runs the end-to-end tests on the latest WordPress and on the oldest versions `readme.txt` promises. `npm run test:e2e:legs` runs the same legs locally. For each leg it stops the site, starts it again with that leg's PHP image, downloads that WordPress version, installs it, sets the theme and runs the tests. A summary at the end lists each leg with its WordPress and PHP version and the result.
+CI runs the end-to-end tests on the latest WordPress and on the oldest versions `readme.txt` promises, and the network tests on the same legs as separate jobs. `npm run test:e2e:legs` runs the same legs locally, and `npm run test:e2e:legs -- --multisite` runs the network tests on them. For each leg it stops the site, starts it again with that leg's PHP image, downloads that WordPress version, installs it, sets the theme and runs the tests. A summary at the end lists each leg with its WordPress and PHP version and the result.
 
 ```sh
 npm run test:e2e:legs                      # every leg
 npm run test:e2e:legs -- --leg latest      # one leg
 npm run test:e2e:legs -- -- -g "abilities" # Playwright arguments go after a second --
+npm run test:e2e:legs -- --multisite       # the network tests on every leg
 ```
 
 Each leg starts from an empty site, and the site is stopped at the end (`--keep` leaves the last leg running).

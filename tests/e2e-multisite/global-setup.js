@@ -32,7 +32,7 @@ function waitForDatabase() {
 			return;
 		} catch ( error ) {
 			if ( Date.now() > deadline ) {
-				throw new Error( 'The network test site did not come up. Start it: docker compose -f tests/e2e-multisite/docker-compose.yml up -d' );
+				throw new Error( 'The network test site did not come up. Start it: npm run env:multisite:start' );
 			}
 			Atomics.wait( new Int32Array( new SharedArrayBuffer( 4 ) ), 0, 0, 2000 );
 		}
