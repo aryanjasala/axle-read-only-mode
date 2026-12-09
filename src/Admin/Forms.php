@@ -31,33 +31,33 @@ final class Forms {
 	 */
 	public static function freeze( string $post_url, string $action, string $title, string $visitor_placeholder, ?callable $extra_rows = null, ?bool $green_available = null ): void {
 		?>
-		<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="axle-card aro-form">
+		<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="axle-card axle-rom-form">
 			<h2 class="axle-card__title"><?php echo esc_html( $title ); ?></h2>
 			<?php wp_nonce_field( $action ); ?>
 			<input type="hidden" name="action" value="<?php echo esc_attr( $action ); ?>">
 			<input type="hidden" name="task" value="freeze">
 			<table class="form-table" role="presentation">
 				<tr>
-					<th scope="row"><label for="aro-reason"><?php esc_html_e( 'Reason', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-reason"><?php esc_html_e( 'Reason', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<input type="text" class="regular-text" id="aro-reason" name="reason" placeholder="<?php esc_attr_e( 'Moving to the new server', 'axle-read-only-mode' ); ?>">
+						<input type="text" class="regular-text" id="axle-rom-reason" name="reason" placeholder="<?php esc_attr_e( 'Moving to the new server', 'axle-read-only-mode' ); ?>">
 						<p class="description"><?php esc_html_e( 'Shown to logged-in users who try to save something.', 'axle-read-only-mode' ); ?></p>
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="aro-visitor-message"><?php esc_html_e( 'Message for visitors', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-visitor-message"><?php esc_html_e( 'Message for visitors', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<input type="text" class="large-text" id="aro-visitor-message" name="visitor_message" placeholder="<?php echo esc_attr( $visitor_placeholder ); ?>">
+						<input type="text" class="large-text" id="axle-rom-visitor-message" name="visitor_message" placeholder="<?php echo esc_attr( $visitor_placeholder ); ?>">
 						<p class="description"><?php esc_html_e( 'Shown when a visitor sends a comment, form or order. Leave empty for the default.', 'axle-read-only-mode' ); ?></p>
 					</td>
 				</tr>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Freeze', 'axle-read-only-mode' ); ?></th>
 					<td>
-						<fieldset class="aro-scopes">
+						<fieldset class="axle-rom-scopes">
 							<legend class="screen-reader-text"><?php esc_html_e( 'What to freeze', 'axle-read-only-mode' ); ?></legend>
 							<?php foreach ( Scopes::all() as $slug => $scope ) : ?>
-								<label class="aro-scope">
+								<label class="axle-rom-scope">
 									<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" <?php checked( Scopes::default_scope(), $slug ); ?>>
 									<strong><?php echo esc_html( $scope['label'] ); ?></strong>
 									<span class="description"><?php echo esc_html( $scope['description'] ); ?></span>
@@ -73,8 +73,8 @@ final class Forms {
 							<legend class="screen-reader-text"><?php esc_html_e( 'Start', 'axle-read-only-mode' ); ?></legend>
 							<label><input type="radio" name="when" value="now" checked> <?php esc_html_e( 'Now', 'axle-read-only-mode' ); ?></label><br>
 							<label><input type="radio" name="when" value="later"> <?php esc_html_e( 'At', 'axle-read-only-mode' ); ?></label>
-							<label class="screen-reader-text" for="aro-start"><?php esc_html_e( 'Start time', 'axle-read-only-mode' ); ?></label>
-							<input type="datetime-local" id="aro-start" name="start">
+							<label class="screen-reader-text" for="axle-rom-start"><?php esc_html_e( 'Start time', 'axle-read-only-mode' ); ?></label>
+							<input type="datetime-local" id="axle-rom-start" name="start">
 							<p class="description">
 								<?php
 								/* translators: %s: site time zone. */
@@ -85,9 +85,9 @@ final class Forms {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="aro-minutes"><?php esc_html_e( 'End after', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-minutes"><?php esc_html_e( 'End after', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<select id="aro-minutes" name="minutes">
+						<select id="axle-rom-minutes" name="minutes">
 							<?php foreach ( Freezer::durations() as $minutes ) : ?>
 								<option value="<?php echo esc_attr( (string) $minutes ); ?>" <?php selected( Freezer::default_duration(), $minutes ); ?>><?php echo esc_html( ToolsPage::duration_label( $minutes ) ); ?></option>
 							<?php endforeach; ?>
@@ -99,8 +99,8 @@ final class Forms {
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Or end when', 'axle-read-only-mode' ); ?></th>
 						<td>
-							<label><input type="checkbox" name="until_green" value="1" id="aro-until-green" aria-describedby="aro-until-green-help" <?php disabled( ! $green_available ); ?>> <?php esc_html_e( 'The smoke test passes', 'axle-read-only-mode' ); ?></label>
-							<p class="description" id="aro-until-green-help">
+							<label><input type="checkbox" name="until_green" value="1" id="axle-rom-until-green" aria-describedby="axle-rom-until-green-help" <?php disabled( ! $green_available ); ?>> <?php esc_html_e( 'The smoke test passes', 'axle-read-only-mode' ); ?></label>
+							<p class="description" id="axle-rom-until-green-help">
 								<?php
 								if ( $green_available ) {
 									/* translators: %s: length, e.g. "2 hours". */
@@ -131,11 +131,11 @@ final class Forms {
 				}
 				?>
 			</table>
-			<div class="axle-confirm" id="aro-freeze-confirm" role="group" aria-labelledby="aro-freeze-confirm-text" hidden>
-				<p id="aro-freeze-confirm-text"></p>
+			<div class="axle-confirm" id="axle-rom-freeze-confirm" role="group" aria-labelledby="axle-rom-freeze-confirm-text" hidden>
+				<p id="axle-rom-freeze-confirm-text"></p>
 				<div class="axle-actions">
-					<button type="button" class="button button-primary" data-aro-confirm-yes><?php esc_html_e( 'Freeze anyway', 'axle-read-only-mode' ); ?></button>
-					<button type="button" class="button" data-aro-confirm-no><?php esc_html_e( 'Go back', 'axle-read-only-mode' ); ?></button>
+					<button type="button" class="button button-primary" data-axle-rom-confirm-yes><?php esc_html_e( 'Freeze anyway', 'axle-read-only-mode' ); ?></button>
+					<button type="button" class="button" data-axle-rom-confirm-no><?php esc_html_e( 'Go back', 'axle-read-only-mode' ); ?></button>
 				</div>
 			</div>
 			<?php submit_button( $title ); ?>

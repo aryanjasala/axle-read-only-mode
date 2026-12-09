@@ -367,9 +367,8 @@ final class Green implements Service {
 			return (bool) $allow;
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing -- Only inspected. Smoke Test checks the nonce itself.
-		$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
-		if ( 'axle_smoke_test_rollback' === $action ) {
+		// Only looked at: Smoke Test checks the nonce and the capability itself.
+		if ( 'axle_smoke_test_rollback' === Request::field_key( 'action' ) ) {
 			self::$rolling_back = true;
 
 			return true;

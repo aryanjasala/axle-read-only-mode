@@ -50,7 +50,7 @@ test.describe.serial( 'Screenshots', () => {
 	test( '2: Tools > Read-Only Mode with the countdown and blocked attempts', async ( { page, rest } ) => {
 		await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Spring menu (updated)' } );
 		await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode' );
-		await expect( page.locator( '.aro-blocked tbody tr' ).first() ).toBeVisible();
+		await expect( page.locator( '.axle-rom-blocked tbody tr' ).first() ).toBeVisible();
 		await page.waitForTimeout( 1200 );
 		await shot( page, 2 );
 	} );
@@ -64,7 +64,7 @@ test.describe.serial( 'Screenshots', () => {
 		wp( 'axle-read-only-mode', 'allow', 'user', 'admin' );
 		wp( 'axle-read-only-mode', 'notify', '--enable', '--to=ops@example.com', '--events=started,ended,expired' );
 		await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode&tab=settings' );
-		await expect( page.locator( '.aro-matches' ).first() ).toBeVisible();
+		await expect( page.locator( '.axle-rom-matches' ).first() ).toBeVisible();
 		await shot( page, 4, { fullPage: true } );
 	} );
 
@@ -74,7 +74,7 @@ test.describe.serial( 'Screenshots', () => {
 		wp( 'axle-read-only-mode', 'off' );
 		wp( 'axle-read-only-mode', 'on', '--until-green', '--reason=Release night' );
 		await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode' );
-		await expect( page.locator( '.aro-status.is-green-waiting' ) ).toBeVisible();
+		await expect( page.locator( '.axle-rom-status.is-green-waiting' ) ).toBeVisible();
 		await shot( page, 5 );
 		wpEval( `@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );` );
 	} );
@@ -83,13 +83,13 @@ test.describe.serial( 'Screenshots', () => {
 		wp( 'axle-read-only-mode', 'off' );
 		wp( 'axle-read-only-mode', 'plan', `--start=${ wpEval( "echo wp_date( 'Y-m-d 02:00', time() + 2 * DAY_IN_SECONDS );" ) }`, '--minutes=45', '--scope=content', '--days=mon,thu', '--reason=Release night' );
 		await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode&tab=plans' );
-		await expect( page.locator( '.aro-plans tbody tr' ).first() ).toBeVisible();
+		await expect( page.locator( '.axle-rom-plans tbody tr' ).first() ).toBeVisible();
 		await shot( page, 6 );
 	} );
 
 	test( '7: the check before you freeze', async ( { page } ) => {
 		await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode' );
-		await expect( page.locator( '.aro-before .aro-check' ).first() ).toBeVisible();
+		await expect( page.locator( '.axle-rom-before .axle-rom-check' ).first() ).toBeVisible();
 		await shot( page, 7, { fullPage: true } );
 	} );
 } );

@@ -28,7 +28,7 @@ test.describe( 'Planned freezes', () => {
 
 	test( 'plan, change and cancel a freeze on the Planned tab', async ( { page } ) => {
 		await page.goto( PLANS );
-		await expect( page.locator( '.aro-plans .axle-empty' ) ).toContainText( 'Nothing is planned' );
+		await expect( page.locator( '.axle-rom-plans .axle-empty' ) ).toContainText( 'Nothing is planned' );
 
 		const start = wpEval( "echo wp_date( 'Y-m-d\\TH:i', time() + 3 * HOUR_IN_SECONDS );" );
 		await page.getByLabel( 'Starts at' ).fill( start );
@@ -38,7 +38,7 @@ test.describe( 'Planned freezes', () => {
 		await page.getByRole( 'button', { name: 'Plan this freeze' } ).click();
 
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Freeze planned' );
-		const row = page.locator( '.aro-plans tbody tr' );
+		const row = page.locator( '.axle-rom-plans tbody tr' );
 		await expect( row ).toHaveCount( 1 );
 		await expect( row ).toContainText( 'Release night' );
 		await expect( row ).toContainText( 'Every Mon at' );
@@ -46,14 +46,14 @@ test.describe( 'Planned freezes', () => {
 		expect( plans()[ 0 ].scope ).toBe( 'content' );
 
 		await row.getByRole( 'link', { name: /Edit/ } ).click();
-		await expect( page.locator( '#aro-plan-form .axle-card__title' ) ).toHaveText( 'Change the planned freeze' );
+		await expect( page.locator( '#axle-rom-plan-form .axle-card__title' ) ).toHaveText( 'Change the planned freeze' );
 		await page.getByLabel( 'Reason' ).fill( 'Release night, moved' );
 		await page.getByRole( 'button', { name: 'Save changes' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Planned freeze changed' );
 		expect( plans()[ 0 ].reason ).toBe( 'Release night, moved' );
 
-		await page.locator( '.aro-cancel summary' ).click();
-		await expect( page.locator( '.aro-cancel .axle-confirm' ) ).toContainText( 'every week after' );
+		await page.locator( '.axle-rom-cancel summary' ).click();
+		await expect( page.locator( '.axle-rom-cancel .axle-confirm' ) ).toContainText( 'every week after' );
 		await page.getByRole( 'button', { name: 'Cancel this planned freeze' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Planned freeze cancelled' );
 		expect( plans() ).toHaveLength( 0 );
@@ -74,7 +74,7 @@ test.describe( 'Planned freezes', () => {
 
 		moveFirstPlan( -5 );
 		await page.goto( PAGE );
-		await expect( page.locator( '.aro-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
+		await expect( page.locator( '.axle-rom-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
 		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'content of this site is frozen' );
 		expect( plans() ).toHaveLength( 0 );
 	} );
@@ -83,13 +83,13 @@ test.describe( 'Planned freezes', () => {
 		wp( 'axle-read-only-mode', 'plan', `--start=${ wpEval( "echo wp_date( 'Y-m-d H:i', time() + 2 * HOUR_IN_SECONDS );" ) }`, '--minutes=10', '--days=sun,mon,tue,wed,thu,fri,sat' );
 		moveFirstPlan( -5 );
 		await page.goto( PAGE );
-		await expect( page.locator( '.aro-status' ) ).toBeVisible();
+		await expect( page.locator( '.axle-rom-status' ) ).toBeVisible();
 		const [ plan ] = plans();
 		expect( new Date( plan.starts.replace( ' ', 'T' ) ).getTime() ).toBeGreaterThan( 0 );
 		expect( plans() ).toHaveLength( 1 );
 	} );
 
-	test( 'the heads-up counts down in wp-admin and goes away when the plan is cancelled', async ( { page } ) => {
+	test( 'the heads-up counts down in the wp-admin toolbar and goes away when the plan is cancelled', async ( { page } ) => {
 		wp( 'axle-read-only-mode', 'plan', `--start=${ wpEval( "echo wp_date( 'Y-m-d H:i', time() + 2 * HOUR_IN_SECONDS );" ) }`, '--minutes=30', '--reason=Deploy' );
 		moveFirstPlan( 9 * 60 );
 
@@ -120,7 +120,7 @@ test.describe( 'Planned freezes', () => {
 		wp( 'post', 'delete', postId, '--force' );
 	} );
 
-	test( 'the Planned tab, abilities and the heads-up in the block editor', async ( { page } ) => {
+	test( 'the heads-up in the block editor', async ( { page } ) => {
 		wp( 'axle-read-only-mode', 'plan', `--start=${ wpEval( "echo wp_date( 'Y-m-d H:i', time() + 2 * HOUR_IN_SECONDS );" ) }`, '--reason=Editor notice' );
 		moveFirstPlan( 6 * 60 );
 		const postId = Number( wp( 'post', 'create', '--post_title=Heads-up post', '--post_status=publish', '--porcelain' ) );

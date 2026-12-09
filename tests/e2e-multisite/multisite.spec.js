@@ -36,10 +36,10 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 
 	test( 'a network freeze reaches every site and a site cannot lift it', async ( { page, request } ) => {
 		await page.goto( NETWORK_PAGE );
-		await page.locator( '#aro-reason' ).fill( 'Moving the network' );
+		await page.locator( '#axle-rom-reason' ).fill( 'Moving the network' );
 		await page.getByRole( 'button', { name: 'Freeze the network' } ).click();
-		await expect( page.locator( '.aro-status .axle-card__title' ) ).toHaveText( 'The network is frozen' );
-		await expect( page.locator( '.aro-status .axle-facts' ) ).toContainText( 'Every site on the network' );
+		await expect( page.locator( '.axle-rom-status .axle-card__title' ) ).toHaveText( 'The network is frozen' );
+		await expect( page.locator( '.axle-rom-status .axle-facts' ) ).toContainText( 'Every site on the network' );
 		expect( network() ).toMatchObject( { active: true, reason: 'Moving the network', scope: 'all' } );
 
 		for ( const slug of [ '', 'two', 'three' ] ) {
@@ -48,13 +48,13 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 
 		// Site two shows who froze it, and offers no way to lift it.
 		await page.goto( '/two/wp-admin/' );
-		await expect( page.locator( '.axle-read-only-mode-notice' ) ).toContainText( 'frozen by the network' );
-		await expect( page.locator( '.axle-read-only-mode-notice' ) ).toContainText( 'Reason: Moving the network' );
-		await expect( page.locator( '.axle-read-only-mode-notice' ).getByRole( 'link', { name: 'Unfreeze now' } ) ).toHaveCount( 0 );
+		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode-message' ) ).toContainText( 'frozen by the network' );
+		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode-message' ) ).toContainText( 'Reason: Moving the network' );
+		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode-unfreeze' ) ).toHaveCount( 0 );
 		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode' ) ).toContainText( 'Frozen by the network until' );
 		await page.goto( `/two${ TOOLS }` );
 		await expect( page.locator( '.axle-status' ) ).toContainText( 'Frozen by the network' );
-		await expect( page.locator( '.aro-network' ) ).toContainText( 'The network froze this site' );
+		await expect( page.locator( '.axle-rom-network' ) ).toContainText( 'The network froze this site' );
 
 		// A site that unfreezes itself is still frozen by the network.
 		site( 'two', 'axle-read-only-mode', 'on', '--minutes=5' );
@@ -78,7 +78,7 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 		for ( const slug of [ '', 'two', 'three' ] ) {
 			expect( status( slug ) ).toBe( 'Not frozen.' );
 		}
-		await expect( page.locator( '.aro-history tbody tr' ).first() ).toContainText( 'Moving the network' );
+		await expect( page.locator( '.axle-rom-history tbody tr' ).first() ).toContainText( 'Moving the network' );
 	} );
 
 	test( 'a freeze can cover chosen sites only', async ( { page } ) => {
@@ -91,7 +91,7 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 		await page.getByLabel( 'Only the sites I tick below' ).check();
 		await page.getByLabel( /Site Two/ ).check();
 		await page.getByRole( 'button', { name: 'Freeze the network' } ).click();
-		await expect( page.locator( '.aro-status .axle-facts' ) ).toContainText( '1 site: Site Two' );
+		await expect( page.locator( '.axle-rom-status .axle-facts' ) ).toContainText( '1 site: Site Two' );
 
 		expect( status( 'two' ) ).toContain( 'frozen by the network' );
 		expect( status( '' ) ).toBe( 'Not frozen.' );
@@ -115,16 +115,16 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 		expect( site( '', 'axle-read-only-mode', 'log', '--format=count' ) ).toBe( '0' );
 
 		await page.goto( `/two${ TOOLS }` );
-		await expect( page.locator( '.aro-blocked h2' ) ).toHaveText( 'Blocked during this freeze (2)' );
+		await expect( page.locator( '.axle-rom-blocked h2' ) ).toHaveText( 'Blocked during this freeze (2)' );
 
 		// The network view lists each site, and one list across them.
 		await page.goto( NETWORK_PAGE );
 		await expect( page.locator( '.axle-stat__value' ).first() ).toHaveText( '3' );
-		const rows = page.locator( '.aro-site-log tbody tr' );
+		const rows = page.locator( '.axle-rom-site-log tbody tr' );
 		await expect( rows ).toHaveCount( 2 );
 		await expect( rows.first() ).toContainText( 'Site Two' );
 		await expect( rows.first().locator( '.num' ) ).toHaveText( '2' );
-		await expect( page.locator( '.aro-network-log tbody tr' ) ).toHaveCount( 3 );
+		await expect( page.locator( '.axle-rom-network-log tbody tr' ) ).toHaveCount( 3 );
 
 		const log = JSON.parse( wp( 'axle-read-only-mode', 'log', '--network', '--format=json' ) );
 		expect( log.map( ( entry ) => String( entry.site ) ).sort() ).toEqual( [ '2', '2', '3' ] );
@@ -137,9 +137,9 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 
 	test( 'a site admin can still freeze their own site from Tools', async ( { page } ) => {
 		await page.goto( `/two${ TOOLS }` );
-		await page.locator( '#aro-reason' ).fill( 'Site two deploy' );
+		await page.locator( '#axle-rom-reason' ).fill( 'Site two deploy' );
 		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
-		await expect( page.locator( '.aro-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
+		await expect( page.locator( '.axle-rom-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
 
 		expect( status( 'two' ) ).toContain( 'Frozen by:                  site' );
 		expect( status( '' ) ).toBe( 'Not frozen.' );
@@ -163,7 +163,7 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 		await page.getByRole( 'button', { name: 'Save settings' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved.' );
 		expect( JSON.parse( wpEval( 'echo wp_json_encode( get_site_option( "axle_read_only_mode_network_settings" ) );' ) ).allow ).toMatchObject( { paths: [ '?net-ok=' ], ajax: [ 'net_action' ] } );
-		await expect( page.locator( '.aro-matches' ).first() ).toContainText( 'net-ok' );
+		await expect( page.locator( '.axle-rom-matches' ).first() ).toContainText( 'net-ok' );
 
 		wp( 'axle-read-only-mode', 'on', '--network', '--minutes=30' );
 		const visitor = await browser.newContext( { baseURL: BASE_URL, storageState: { cookies: [], origins: [] } } );
@@ -176,8 +176,8 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 		expect( log.map( ( entry ) => `${ entry.site }:${ entry.result }` ).sort() ).toEqual( [ '2:allowed', '2:blocked' ] );
 
 		await page.goto( NETWORK_PAGE );
-		await expect( page.locator( '.aro-network-log tbody tr' ).filter( { hasText: 'Allowed' } ) ).toHaveCount( 1 );
-		await expect( page.locator( '.aro-site-log tbody tr' ).first().locator( '.num' ) ).toHaveText( '1' );
+		await expect( page.locator( '.axle-rom-network-log tbody tr' ).filter( { hasText: 'Allowed' } ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-rom-site-log tbody tr' ).first().locator( '.num' ) ).toHaveText( '1' );
 
 		// Without the network freeze, the site's own list applies again.
 		wp( 'axle-read-only-mode', 'off', '--network' );
@@ -195,7 +195,7 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 
 			await page.goto( `${ NETWORK_PAGE }&tab=settings` );
 			await page.getByLabel( 'Send an email when a freeze changes' ).check();
-			await page.locator( '#aro-notify-recipients' ).fill( 'network-ops@example.com' );
+			await page.locator( '#axle-rom-notify-recipients' ).fill( 'network-ops@example.com' );
 			await page.getByRole( 'button', { name: 'Save settings' } ).click();
 			await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved.' );
 
@@ -257,19 +257,19 @@ test.describe( 'Axle Read-Only Mode on a network', () => {
 		wp( 'axle-read-only-mode', 'on', '--network', '--minutes=90', '--reason=Moving the network' );
 		wp( 'eval', 'switch_to_blog( 2 ); update_option( "axle_read_only_mode_log", array( array( "time" => time() - 30, "user" => 1, "where" => "REST POST /wp/v2/posts/1", "source" => "rest" ) ), false );' );
 		await page.goto( NETWORK_PAGE );
-		await page.locator( '.aro-countdown' ).waitFor();
+		await page.locator( '.axle-rom-countdown' ).waitFor();
 		await scan( 'Network Admin > Read-Only Mode, frozen with blocked attempts' );
 
 		await page.goto( `/two${ TOOLS }` );
 		await scan( 'Tools > Read-Only Mode, frozen by the network' );
 		await page.goto( '/two/wp-admin/' );
-		await scan( 'Dashboard notice and toolbar item, frozen by the network', [ '.axle-read-only-mode-notice', '#wp-admin-bar-axle-read-only-mode' ] );
+		await scan( 'Dashboard toolbar item, frozen by the network', [ '#wp-admin-bar-axle-read-only-mode' ] );
 
 		wp( 'axle-read-only-mode', 'off', '--network' );
 		wp( 'axle-read-only-mode', 'on', '--network', '--minutes=30', `--reason=Release night` );
 		wp( 'eval', 'update_site_option( "axle_read_only_mode_network_state", array_merge( get_site_option( "axle_read_only_mode_network_state" ), array( "start" => time() + 3600 ) ) );' );
 		await page.goto( NETWORK_PAGE );
-		await page.locator( '.aro-status.is-scheduled' ).waitFor();
+		await page.locator( '.axle-rom-status.is-scheduled' ).waitFor();
 		await scan( 'Network Admin > Read-Only Mode, freeze scheduled' );
 	} );
 

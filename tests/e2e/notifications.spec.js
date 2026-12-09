@@ -42,23 +42,23 @@ test.describe( 'Email when a freeze starts or ends', () => {
 	test( 'settings: on or off, recipients and events, with bad addresses reported', async ( { page } ) => {
 		await page.goto( SETTINGS );
 		await expect( page.getByLabel( 'Send an email when a freeze changes' ) ).not.toBeChecked();
-		await expect( page.locator( '#aro-notify-recipients' ) ).toHaveAttribute( 'placeholder', 'admin@example.com' );
+		await expect( page.locator( '#axle-rom-notify-recipients' ) ).toHaveAttribute( 'placeholder', 'admin@example.com' );
 
 		await page.getByLabel( 'Send an email when a freeze changes' ).check();
-		await page.locator( '#aro-notify-recipients' ).fill( 'ops@example.com\nnot-an-address\npager@example.com' );
+		await page.locator( '#axle-rom-notify-recipients' ).fill( 'ops@example.com\nnot-an-address\npager@example.com' );
 		await page.getByLabel( 'A freeze is extended' ).check();
 		await page.getByLabel( 'A freeze ends by itself at its end time' ).uncheck();
 		await page.getByRole( 'button', { name: 'Save settings' } ).click();
 
-		await expect( page.locator( '.aro-rejected' ) ).toContainText( 'not-an-address' );
-		await expect( page.locator( '.aro-rejected' ) ).toContainText( 'Email recipients' );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toContainText( 'not-an-address' );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toContainText( 'Email recipients' );
 		expect( JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_settings" )["notify"] );' ) ) ).toEqual( {
 			enabled: true,
 			recipients: [ 'ops@example.com', 'pager@example.com' ],
 			events: [ 'started', 'ended', 'extended' ],
 		} );
 		await expect( page.getByLabel( 'Send an email when a freeze changes' ) ).toBeChecked();
-		await expect( page.locator( '#aro-notify-recipients' ) ).toHaveValue( 'ops@example.com\npager@example.com' );
+		await expect( page.locator( '#axle-rom-notify-recipients' ) ).toHaveValue( 'ops@example.com\npager@example.com' );
 	} );
 
 	test( 'a freeze says who, why and until when; its end says how much was blocked and links to the list', async ( { rest } ) => {

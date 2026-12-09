@@ -30,11 +30,11 @@ test( 'demo: freeze, see what is blocked, unfreeze', async ( { browser } ) => {
 			await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode' );
 			await demo.start();
 			await demo.pause( 1200 );
-			await demo.type( page.locator( '#aro-reason' ), 'Moving to the new server' );
-			await demo.choose( page.locator( '#aro-minutes' ), '60' );
+			await demo.type( page.locator( '#axle-rom-reason' ), 'Moving to the new server' );
+			await demo.choose( page.locator( '#axle-rom-minutes' ), '60' );
 			await demo.click( page.getByRole( 'button', { name: 'Freeze the site' } ), 300 );
-			await expect( page.locator( '.aro-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
-			await demo.moveTo( page.locator( '.aro-countdown' ) );
+			await expect( page.locator( '.axle-rom-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
+			await demo.moveTo( page.locator( '.axle-rom-countdown' ) );
 			await demo.pause( 1500 );
 			await demo.moveTo( page.locator( '#wp-admin-bar-axle-read-only-mode > a' ) );
 			await demo.pause( 1000 );
@@ -57,17 +57,17 @@ test( 'demo: freeze, see what is blocked, unfreeze', async ( { browser } ) => {
 			expect( comment ).toBe( 503 );
 
 			await page.goto( '/wp-admin/tools.php?page=axle-read-only-mode' );
-			await expect( page.locator( '.aro-blocked tbody tr' ) ).toHaveCount( 2 );
-			await demo.moveTo( page.locator( '.aro-blocked tbody tr' ).first() );
+			await expect( page.locator( '.axle-rom-blocked tbody tr' ) ).toHaveCount( 2 );
+			await demo.moveTo( page.locator( '.axle-rom-blocked tbody tr' ).first() );
 			await demo.pause( 1800 );
 			await demo.click( page.getByRole( 'button', { name: 'Unfreeze now' } ), 300 );
 			await expect( page.locator( '.notice-success' ) ).toContainText( 'The site is unfrozen.' );
-			await demo.moveTo( page.locator( '.aro-history tbody tr' ).first() );
+			await demo.moveTo( page.locator( '.axle-rom-history tbody tr' ).first() );
 			await demo.pause( 1800 );
 
 			// What keeps working during a freeze is a setting, not code.
 			await demo.click( page.locator( '.nav-tab', { hasText: 'Settings' } ), 300 );
-			await demo.moveTo( page.locator( '.aro-allow' ) );
+			await demo.moveTo( page.locator( '.axle-rom-allow' ) );
 			await demo.pause( 1800 );
 		} );
 	} finally {

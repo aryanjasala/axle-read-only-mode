@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests for the freeze check inside abilities on WordPress 6.9 and 7.0.
+ * Tests for the read-only abilities and the freeze check inside abilities on WordPress 6.9 and 7.0.
  *
  * @package AryanX\Axle\ReadOnlyMode
  */
@@ -61,10 +61,8 @@ final class AbilitiesTest extends TestCase {
 			}
 		);
 
-		$history = new History();
-		$state   = new State();
-		$log     = new BlockedLog( $history );
-		$args    = ( new Abilities( $state, new Freezer( $state, $log, $history ), $log ) )->gate_on_register(
+		$log     = new BlockedLog( new History() );
+		$args    = ( new Abilities( new State(), $log ) )->gate_on_register(
 			array(
 				'execute_callback' => static function ( $input = null ) {
 					return null === $input ? 'ran' : 'ran with ' . $input['id'];
@@ -85,57 +83,83 @@ final class AbilitiesTest extends TestCase {
 		$this->assertSame( 'ability e2e/write', $this->options[ BlockedLog::OPTION ][0]['where'] );
 	}
 
-	public function test_read_only_abilities_and_our_own_still_run_during_a_freeze(): void {
+	public function test_read_only_abilities_still_run_during_a_freeze(): void {
 		$this->freeze();
 
 		$this->assertSame( 'ran', $this->register( 'e2e/read', true )() );
 		$this->assertSame( 'ran with 7', $this->register( 'e2e/read', true )( array( 'id' => 7 ) ) );
-		$this->assertSame( 'ran', $this->register( 'axle-read-only-mode/unfreeze', false )() );
+		$this->assertSame( 'ran', $this->register( 'axle-read-only-mode/get-status', true )() );
+	}
+
+	public function test_an_ability_that_writes_in_our_own_category_gets_no_pass_during_a_freeze(): void {
+		$this->freeze();
+
+		$this->assertInstanceOf( \WP_Error::class, $this->register( 'axle-read-only-mode/unfreeze', false )() );
 	}
 
 	public function test_abilities_that_write_run_when_the_site_is_not_frozen(): void {
 		$this->assertSame( 'ran with 7', $this->register( 'e2e/write', false )( array( 'id' => 7 ) ) );
 	}
 
+	/**
+	 * Abilities with a planner, the way the plugin builds them.
+	 *
+	 * @return Abilities
+	 */
 	private function plan_abilities(): Abilities {
 		$history = new History();
 		$state   = new State();
 		$log     = new BlockedLog( $history );
 		$freezer = new Freezer( $state, $log, $history );
 
-		return new Abilities( $state, $freezer, $log, null, Planner::for_site( $freezer, $state ) );
+		return new Abilities( $state, $log, Planner::for_site( $freezer, $state ) );
 	}
 
-	public function test_plan_freeze_saves_a_plan_and_list_plans_and_cancel_plan_work_on_it(): void {
-		Functions\when( 'sanitize_text_field' )->alias( 'trim' );
-		Functions\when( 'sanitize_key' )->alias( 'strtolower' );
-		Functions\when( 'wp_timezone' )->alias( static fn() => new \DateTimeZone( 'UTC' ) );
-		Functions\when( 'wp_generate_password' )->justReturn( 'plan0001' );
-		$abilities = $this->plan_abilities();
-
-		$plan = $abilities->plan_freeze(
-			array(
-				'start'   => gmdate( 'Y-m-d H:i', time() + 2 * HOUR_IN_SECONDS ),
-				'minutes' => 30,
-				'scope'   => 'content',
-				'days'    => array( 1, 4 ),
-			)
+	public function test_only_read_only_abilities_are_registered(): void {
+		$registered = array();
+		Functions\when( '__' )->returnArg();
+		Functions\when( 'wp_register_ability' )->alias(
+			static function ( string $name, array $args ) use ( &$registered ): void {
+				$registered[ $name ] = $args;
+			}
 		);
 
-		$this->assertSame( 'plan0001', $plan['id'] );
-		$this->assertSame( 'content', $plan['scope'] );
-		$this->assertSame( array( 1, 4 ), $plan['days'] );
-		$this->assertCount( 1, $abilities->list_plans() );
-		$this->assertSame( array( 'cancelled' => true ), $abilities->cancel_plan( array( 'id' => 'plan0001' ) ) );
-		$this->assertSame( array( 'cancelled' => false ), $abilities->cancel_plan( array( 'id' => 'plan0001' ) ) );
+		$this->plan_abilities()->register_abilities();
+		$names = array_keys( $registered );
+		sort( $names );
+
+		$this->assertSame(
+			array(
+				'axle-read-only-mode/get-allow-list',
+				'axle-read-only-mode/get-status',
+				'axle-read-only-mode/list-plans',
+			),
+			$names
+		);
+
+		foreach ( $registered as $name => $args ) {
+			$this->assertTrue( $args['meta']['annotations']['readonly'], $name . ' only reads.' );
+			$this->assertIsCallable( $args['permission_callback'], $name . ' checks a capability.' );
+		}
 	}
 
-	public function test_plan_freeze_refuses_a_start_in_the_past(): void {
-		Functions\when( 'sanitize_text_field' )->alias( 'trim' );
-		Functions\when( 'wp_timezone' )->alias( static fn() => new \DateTimeZone( 'UTC' ) );
+	public function test_list_plans_returns_the_planned_freezes(): void {
+		$abilities = $this->plan_abilities();
+		$this->options['axle_read_only_mode_plans'] = array(
+			array(
+				'id'      => 'plan0001',
+				'start'   => time() + 2 * HOUR_IN_SECONDS,
+				'minutes' => 30,
+				'area'    => 'content',
+				'days'    => array( 1, 4 ),
+			),
+		);
 
-		$result = $this->plan_abilities()->plan_freeze( array( 'start' => '2020-01-01 10:00' ) );
+		$plans = $abilities->list_plans();
 
-		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertCount( 1, $plans );
+		$this->assertSame( 'plan0001', $plans[0]['id'] );
+		$this->assertSame( 'content', $plans[0]['scope'] );
+		$this->assertSame( array( 1, 4 ), $plans[0]['days'] );
 	}
 }

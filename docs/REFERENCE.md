@@ -19,7 +19,7 @@ The table is for the default scope, Everything. A [scope](#scopes) can freeze on
 
 ## Freeze until green
 
-With Axle Smoke Test active, tick **The smoke test passes** on the freeze form, run `wp axle-read-only-mode on --until-green`, or pass `until_green` to the `freeze` ability. The option is greyed out, with a line saying why, when Smoke Test is not active.
+With Axle Smoke Test active, tick **The smoke test passes** on the freeze form, or run `wp axle-read-only-mode on --until-green`. The option is greyed out, with a line saying why, when Smoke Test is not active.
 
 | Step | What happens |
 | --- | --- |
@@ -60,7 +60,7 @@ A freeze stored before scopes existed is Everything. Scopes are one of the three
 | Automatic updates | Off | On | Off |
 | The allow-list | Lets through what would be refused | Same, and only for content | Same, and only for settings and code |
 
-A request the scope does not cover is left alone: it is not blocked, not logged and not counted as allowed. The scope shows in the status badge ("Content frozen", "Settings and code frozen"), the notice on every screen, the admin bar, the blocked list (an "Affects" column, and `area` in `wp axle-read-only-mode log` and the `get-blocked` ability), the history, the start and end emails, `wp axle-read-only-mode status`, and the abilities.
+A request the scope does not cover is left alone: it is not blocked, not logged and not counted as allowed. The scope shows in the status badge ("Content frozen", "Settings and code frozen"), the admin bar on every screen, the blocked list (an "Affects" column, and `area` in `wp axle-read-only-mode log`), the history, the start and end emails, `wp axle-read-only-mode status`, and the `get-status` ability.
 
 ## Before you freeze
 
@@ -75,7 +75,7 @@ The freeze screen has a **Before you freeze** card. It shows what a freeze with 
 
 A freeze with no end time looks one day ahead. If anyone else is editing, the freeze button asks first and says how many people. The admin bar "Freeze site for 1 hour" stays one click, with no question: afterwards the notice on the freeze screen says how many people were editing, because it can be undone with one click and an extra step on every quick freeze would be the more annoying choice.
 
-`wp axle-read-only-mode check` prints the same items, and the `axle-read-only-mode/check-freeze` ability returns them. Other plugins add items with the `axle_read_only_mode_checks` filter:
+`wp axle-read-only-mode check` prints the same items. Other plugins add items with the `axle_read_only_mode_checks` filter:
 
 ```php
 add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
@@ -125,7 +125,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_plan_skipped` | action | `( array $plan, string $reason, bool $network )`. A plan was passed over: `missed` (its whole window went by) or `busy` (a freeze was already running) |
 | `axle_read_only_mode_heads_up_emailed` | action | `( string[] $emails, array $plan )`. The heads-up email was sent |
 | `axle_read_only_mode_scopes` | filter | `( array $scopes )`. The scopes a freeze can have. Each: `label`, `status`, `description`, `covers` (the areas it freezes, `content` and `code`). Keep `all` first |
-| `axle_read_only_mode_default_scope` | filter | `( string $scope )`. Scope when none is chosen: the admin bar quick freeze, WP-CLI, abilities, the PHP API. Also preselected on the screen. Default `all` |
+| `axle_read_only_mode_default_scope` | filter | `( string $scope )`. Scope when none is chosen: the admin bar quick freeze, WP-CLI, the PHP API. Also preselected on the screen. Default `all` |
 | `axle_read_only_mode_scope` | filter | `( string $scope, array $state )`. The scope of the freeze in force |
 | `axle_read_only_mode_request_area` | filter | `( string $area, string $kind, string $subject, array $context )`. Sort one request into `content` or `code`. `$kind` is `admin`, `rest`, `ajax`, `ability`, `cron` or `front-end` |
 | `axle_read_only_mode_code_screens` | filter | `( string[] $screens )`. Admin files that change settings, plugins, themes, updates or accounts |
@@ -170,7 +170,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_network_log_sites` | filter | `( int $limit )`. Sites the network log reads, most recently active first. Default 100 |
 | `axle_read_only_mode_network_site_picker_limit` | filter | `( int $limit )`. Sites the "chosen sites" list shows. Default 200 |
 | `axle_read_only_mode_started` | action | `( array $state )`. A freeze started or was scheduled. `$state['area']` is its scope: `all`, `content` or `code` |
-| `axle_read_only_mode_ended` | action | `( array $state, string $ended_by )`. A freeze ended: `user`, `cli`, `ability`, `expired`, `green` (the smoke test passed) or `green_timeout` (the hard limit came first) |
+| `axle_read_only_mode_ended` | action | `( array $state, string $ended_by )`. A freeze ended: `user`, `cli`, `expired`, `green` (the smoke test passed) or `green_timeout` (the hard limit came first). Freezes an ability ended in earlier versions say `ability` |
 | `axle_read_only_mode_green_available` | filter | `( bool $available )`. Whether a freeze can wait for the smoke test. Default: something listens to `axle_smoke_test_run_now`, which Axle Smoke Test does while it is active |
 | `axle_read_only_mode_green_max_minutes` | filter | `( int $minutes )`. The longest a freeze waits for a green smoke test. Default 120, clamped 5 to 1440 |
 | `axle_read_only_mode_green_verdicts` | filter | `( string[] $verdicts )`. The verdicts that end the freeze. Default `green`. Add `amber` to accept runs with warnings |
@@ -182,7 +182,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_green_timeout` | action | `( array $state )`. The hard limit came before a green run. The freeze ends right after, with a warning email |
 | `axle_read_only_mode_extended` | action | `( array $state, int $minutes )`. A freeze got longer |
 | `axle_read_only_mode_blocked` | action | `( string $where, string $source, int $user_id, string $area )`. Every blocked request, including the ones the log leaves out. `$area` is `content` or `code`. For an outside log or an alert channel |
-| `axle_read_only_mode_checked` | action | `( array $result )`. The Before you freeze checks ran, from the screen, WP-CLI or an ability. `$result` has `items`, `editing`, `attention` and `context` |
+| `axle_read_only_mode_checked` | action | `( array $result )`. The Before you freeze checks ran, from the screen or WP-CLI. `$result` has `items`, `editing`, `attention` and `context` |
 | `axle_read_only_mode_scheduled_started` | action | `( array $state )`. A freeze that was set for later has started. Fires on the first request after its start time |
 | `axle_read_only_mode_allowed` | action | `( string $where, string $source, int $user_id, string $via, string $area )`. Every request the allow-list (`settings`) or a filter (`code`) let through a freeze, including the ones the log leaves out |
 | `axle_read_only_mode_allow_list_saved` | action | `( array $allow, bool $network )`. The allow-list was saved, from the screen, WP-CLI or a suggestion button |
@@ -246,7 +246,7 @@ The settings run first and the existing filters run after them, so code can stil
 | Event | Sent when |
 | --- | --- |
 | `started` | A freeze starts right away |
-| `ended` | Someone ends a freeze, from the screen, the admin bar, WP-CLI or an ability |
+| `ended` | Someone ends a freeze, from the screen, the admin bar or WP-CLI |
 | `expired` | A freeze reaches its end time and ends by itself |
 | `extended` | A freeze is made longer |
 | `scheduled_start` | A freeze that was set for later starts |
@@ -257,11 +257,11 @@ A network freeze emails the network admin (or the recipients on the network's Se
 
 ## Planned freezes
 
-Plan a freeze on **Tools > Read-Only Mode > Planned**, with `wp axle-read-only-mode plan`, or with the `plan-freeze` ability. A plan has a start, a length, a scope, a reason and a heads-up. It runs once, or every week on the days you tick, at the time of day of its start.
+Plan a freeze on **Tools > Read-Only Mode > Planned**, or with `wp axle-read-only-mode plan`. A plan has a start, a length, a scope, a reason and a heads-up. It runs once, or every week on the days you tick, at the time of day of its start.
 
 - **It starts by itself.** WP-Cron is not used. Every request reads the (autoloaded) list of plans and starts the first one whose time has passed, so a plan starts on the first request after its time. The end works the same way. A plan whose whole window went by before any request, or that comes due while another freeze is running, is skipped and fires `axle_read_only_mode_plan_skipped`.
 - **The check runs again at the start.** The "Before you freeze" check runs when the plan starts, and what it finds (people with a post open, posts due, orders waiting) goes into the start email, if emails are on for starts.
-- **The heads-up.** From 15 minutes before (the lead on the plan, or `axle_read_only_mode_heads_up_minutes`), everyone who can write content sees "The site goes read-only in 12 minutes. Save your work." on every admin screen, and in the block editor as an editor notice. A plan for settings and code tells people who can change settings. The countdown updates through the Heartbeat, so a cancelled or moved plan changes it within a minute, and screen readers hear it once through `wp.a11y.speak`. A freeze scheduled from the freeze form gets the same countdown.
+- **The heads-up.** From 15 minutes before (the lead on the plan, or `axle_read_only_mode_heads_up_minutes`), everyone who can write content sees "The site goes read-only in 12 minutes. Save your work." in the toolbar on every admin screen, and in the block editor as an editor notice. A plan for settings and code tells people who can change settings. The countdown updates through the Heartbeat, so a cancelled or moved plan changes it within a minute, and screen readers hear it once through `wp.a11y.speak`. A freeze scheduled from the freeze form gets the same countdown.
 - **The email.** Tick "Also email people who have a post open" and each of them gets one email when the heads-up starts.
 - **Multisite.** Network Admin has its own Planned tab. A network plan can cover every site or chosen sites (set the sites with WP-CLI `--sites`).
 - **Cancel.** A cancelled plan does not start, and a plan that repeats stops repeating. A freeze it already started keeps running.
@@ -290,31 +290,23 @@ A freeze ends on the first request after its end time, so one that runs well pas
 
 ## Abilities
 
-On WordPress 6.9 and later, Axle Read-Only Mode registers [abilities](https://developer.wordpress.org/apis/abilities/): named actions with input and output schemas and a permission check. AI agents find and run them through the [MCP adapter](https://github.com/WordPress/mcp-adapter), and anything else can use the REST API under `/wp-abilities/v1/`. Each one is marked public, which the MCP adapter needs before it lists an ability.
+On WordPress 6.9 and later, Axle Read-Only Mode registers [abilities](https://developer.wordpress.org/apis/abilities/) that only read: named questions with input and output schemas and a permission check. AI agents find and run them through the [MCP adapter](https://github.com/WordPress/mcp-adapter), and anything else can use the REST API under `/wp-abilities/v1/`. Each one is marked public, which the MCP adapter needs before it lists an ability.
+
+None of them changes anything, and none returns people's names or what they did. Freezing, unfreezing, extending, planning, cancelling a plan and asking Smoke Test for another run happen on the screen or with WP-CLI, and so do the check before a freeze (it names who is editing) and the blocked list (it names who tried).
 
 | Ability | Does | Needs |
 | --- | --- | --- |
-| `axle-read-only-mode/get-status` | Read-only. Whether the site is frozen, until when and why, what holds it (`source`: `site`, `network` or `constant`), and its `scope`. Also `until_green`, `green_status` (`waiting` or `failed`), `green_deadline`, `green_run` and `green_verdict` | `edit_posts` |
-| `axle-read-only-mode/check-freeze` | Read-only. What a freeze would interrupt right now: people editing, scheduled posts and tasks due, orders waiting for payment. Input: `minutes`, `start`, `scope`, `cron`, `visitors`. Run it before `freeze` | the freeze capability |
-| `axle-read-only-mode/freeze` | Freezes the site. Input: `minutes`, `reason`, `visitor_message`, `visitors`, `cron`, `scope` (`all`, `content` or `code`), `until_green` (end when the smoke test passes, needs Axle Smoke Test) | the freeze capability |
-| `axle-read-only-mode/list-plans` | Read-only. The planned freezes: next start, length, scope, repeat days and lead | the freeze capability |
-| `axle-read-only-mode/plan-freeze` | Plans a freeze for later. Input: `start` (required, in the future), `minutes`, `reason`, `scope`, `days` (0 Sunday to 6 Saturday, to repeat every week), `lead`, `email`, `visitors`, `cron` | the freeze capability |
-| `axle-read-only-mode/cancel-plan` | Destructive, idempotent. Cancels a planned freeze by `id`. A freeze it already started keeps running | the freeze capability |
-| `axle-read-only-mode/retest` | Asks Axle Smoke Test for another run, for a freeze that waits for it. Fails when the freeze does not | the freeze capability |
-| `axle-read-only-mode/extend` | Adds `minutes` to the running freeze. For a freeze that waits for the smoke test, it moves the hard limit | the freeze capability |
-| `axle-read-only-mode/unfreeze` | Ends the freeze now | the freeze capability |
-| `axle-read-only-mode/get-blocked` | Read-only. What the freeze blocked, and the requests the allow-list let through (`result`), newest first. Input: `limit` | the freeze capability |
-| `axle-read-only-mode/get-allow-list` | Read-only. The allow-list: REST routes, paths, ajax actions and user IDs | the freeze capability |
+| `axle-read-only-mode/get-status` | Whether the site is frozen, until when and why, what holds it (`source`: `site`, `network` or `constant`), and its `scope`. Also `until_green`, `green_status` (`waiting` or `failed`), `green_deadline`, `green_run` and `green_verdict` | `edit_posts` |
+| `axle-read-only-mode/list-plans` | The planned freezes: next start, length, scope, repeat days and lead | the freeze capability |
+| `axle-read-only-mode/get-allow-list` | The allow-list: REST routes, paths, ajax actions and user IDs | the freeze capability |
 
-During a freeze, **every ability that is not read-only is refused**, from any plugin and from anywhere, WP-CLI included, because agents also call abilities over WP-CLI. Axle Read-Only Mode's own abilities keep working. The refusal shows up in the blocked list as `ability <name>`. This needs WordPress 7.1, which added the `wp_pre_execute_ability` filter. On 6.9 and 7.0 the REST guard still blocks other abilities that run over HTTP.
+During a freeze, **every ability that is not read-only is refused**, from any plugin and from anywhere, WP-CLI included, because agents also call abilities over WP-CLI. The refusal shows up in the blocked list as `ability <name>`. WordPress 7.1 and later check through the `wp_pre_execute_ability` filter; 6.9 and 7.0 through a wrapper around each ability's callback.
 
 | Hook | Type | Use |
 | --- | --- | --- |
 | `axle_read_only_mode_allow_ability` | filter | `( bool $allow, string $ability_name, mixed $input )`. Let one ability that writes run during a freeze |
 | `axle_read_only_mode_ability_routes` | filter | `( string[] $routes )`. REST routes that run abilities, checked per ability on 7.1 and later. Default `/wp-abilities/v1/` and `/mcp/` |
 | `axle_read_only_mode_dispatch_abilities` | filter | `( string[] $abilities )`. Abilities that only run other abilities, such as the MCP adapter's `mcp-adapter/execute-ability`. They get through a freeze, and the ability they run is checked instead |
-
-There is no ability that changes the allow-list. It loosens the freeze, so only people change it.
 
 ## WP-CLI
 
@@ -394,7 +386,7 @@ The log, the history and the planned freezes hold user IDs (who started or plann
 
 A network admin can freeze every site, or chosen sites, from **Network Admin > Settings > Read-Only Mode**. Each site admin can still freeze their own site from Tools.
 
-- **A network freeze applies on every site it covers and overrides the site.** A site that unfreezes itself is still frozen by the network. It shows "frozen by the network" in its notice, admin bar and messages, and offers no way to lift it.
+- **A network freeze applies on every site it covers and overrides the site.** A site that unfreezes itself is still frozen by the network. It shows "frozen by the network" in its admin bar and messages, and offers no way to lift it.
 - **A network freeze and a site freeze are separate.** Each has its own start, end, reason and history. The site is frozen while either one is running.
 - **The network keeps its own allow-list, email settings and history** as network options. A network freeze uses the network's allow-list and ignores the site lists.
 - **Logs stay per site.** Each site logs what it blocked, and the network screen reads them from the start of the network freeze: a table per site and one list across the network. It reads the 100 most recently active sites (`axle_read_only_mode_network_log_sites`).

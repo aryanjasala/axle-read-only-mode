@@ -10,6 +10,7 @@ namespace AryanX\Axle\ReadOnlyMode\Admin;
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Network;
+use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 use AryanX\Axle\ReadOnlyMode\Settings;
@@ -196,7 +197,7 @@ final class NetworkPage implements Service {
 			$badge = array( 'neutral', __( 'Not frozen', 'axle-read-only-mode' ) );
 		}
 		?>
-		<div class="wrap axle-ui aro-page">
+		<div class="wrap axle-ui axle-rom-page">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Read-Only Mode', 'axle-read-only-mode' ); ?></h1>
 			<span class="axle-status"><?php ToolsPage::badge( $badge[0], $badge[1] ); ?></span>
 			<hr class="wp-header-end">
@@ -250,11 +251,11 @@ final class NetworkPage implements Service {
 		$this->render_notices();
 
 		if ( ! is_plugin_active_for_network( plugin_basename( PLUGIN_FILE ) ) ) {
-			printf( '<div class="notice notice-warning inline"><p>%s</p></div>', esc_html__( 'This plugin is not network-activated. A network freeze only applies on sites where it is active.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-warning inline is-dismissible"><p>%s</p></div>', esc_html__( 'This plugin is not network-activated. A network freeze only applies on sites where it is active.', 'axle-read-only-mode' ) );
 		}
 
 		if ( $this->network->state->forced_by_constant() ) {
-			printf( '<div class="notice notice-warning inline"><p>%s</p></div>', esc_html__( 'Every site is frozen by the AXLE_READ_ONLY_MODE constant in wp-config.php. Remove it to unfreeze.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-warning inline is-dismissible"><p>%s</p></div>', esc_html__( 'Every site is frozen by the AXLE_READ_ONLY_MODE constant in wp-config.php. Remove it to unfreeze.', 'axle-read-only-mode' ) );
 		}
 
 		if ( $frozen ) {
@@ -269,7 +270,7 @@ final class NetworkPage implements Service {
 		$this->render_blocked();
 		?>
 
-		<div class="axle-grid aro-columns">
+		<div class="axle-grid axle-rom-columns">
 			<?php $this->render_history(); ?>
 			<?php $this->render_cli(); ?>
 		</div>
@@ -305,11 +306,11 @@ final class NetworkPage implements Service {
 		$by     = get_userdata( (int) $state['by'] );
 		$exempt = array_filter( array_map( 'get_userdata', array_map( 'intval', $state['exempt'] ) ) );
 		?>
-		<section class="axle-card aro-status">
+		<section class="axle-card axle-rom-status">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'The network is frozen', 'axle-read-only-mode' ); ?></h2>
 				<?php if ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info aro-countdown" role="timer" data-aro-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-aro-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -319,7 +320,7 @@ final class NetworkPage implements Service {
 			</div>
 
 			<?php if ( '' !== $state['reason'] ) : ?>
-				<p class="aro-reason"><?php echo esc_html( $state['reason'] ); ?></p>
+				<p class="axle-rom-reason"><?php echo esc_html( $state['reason'] ); ?></p>
 			<?php endif; ?>
 
 			<dl class="axle-facts">
@@ -333,13 +334,13 @@ final class NetworkPage implements Service {
 					printf(
 						/* translators: 1: start time, such as "5 minutes ago", 2: user name. */
 						esc_html__( '%1$s by %2$s', 'axle-read-only-mode' ),
-						AxleUi::relative_time( (int) $state['start'] ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi.
+						wp_kses( AxleUi::relative_time( (int) $state['start'] ), Html::allowed() ),
 						esc_html( $by ? $by->display_name : __( 'WP-CLI', 'axle-read-only-mode' ) )
-					); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Every part is escaped.
+					);
 					?>
 				</dd>
 				<dt><?php esc_html_e( 'Ends', 'axle-read-only-mode' ); ?></dt>
-				<dd><?php echo AxleUi::relative_time( (int) $state['end'], __( 'No end time: lasts until you unfreeze', 'axle-read-only-mode' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi. ?></dd>
+				<dd><?php echo wp_kses( AxleUi::relative_time( (int) $state['end'], __( 'No end time: lasts until you unfreeze', 'axle-read-only-mode' ) ), Html::allowed() ); ?></dd>
 				<dt><?php esc_html_e( 'Visitor submissions', 'axle-read-only-mode' ); ?></dt>
 				<dd><?php echo esc_html( ToolsPage::visitors_label( (bool) $state['visitors'], $this->network->state->scope() ) ); ?></dd>
 				<dt><?php esc_html_e( 'Scheduled tasks', 'axle-read-only-mode' ); ?></dt>
@@ -371,7 +372,7 @@ final class NetworkPage implements Service {
 	private function render_scheduled(): void {
 		$state = $this->network->state->own();
 		?>
-		<section class="axle-card aro-status is-scheduled">
+		<section class="axle-card axle-rom-status is-scheduled">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title">
 					<?php
@@ -381,7 +382,7 @@ final class NetworkPage implements Service {
 				<?php ToolsPage::badge( 'info', __( 'Scheduled', 'axle-read-only-mode' ) ); ?>
 			</div>
 			<?php if ( '' !== $state['reason'] ) : ?>
-				<p class="aro-reason"><?php echo esc_html( $state['reason'] ); ?></p>
+				<p class="axle-rom-reason"><?php echo esc_html( $state['reason'] ); ?></p>
 			<?php endif; ?>
 			<p><?php echo esc_html( $this->scope_label() ); ?></p>
 			<div class="axle-actions"><?php $this->render_button( 'unfreeze', __( 'Cancel scheduled freeze', 'axle-read-only-mode' ), 'secondary' ); ?></div>
@@ -437,7 +438,7 @@ final class NetworkPage implements Service {
 					<legend class="screen-reader-text"><?php esc_html_e( 'Sites to freeze', 'axle-read-only-mode' ); ?></legend>
 					<label><input type="radio" name="scope" value="all" checked> <?php esc_html_e( 'Every site on the network', 'axle-read-only-mode' ); ?></label><br>
 					<label><input type="radio" name="scope" value="sites"> <?php esc_html_e( 'Only the sites I tick below', 'axle-read-only-mode' ); ?></label>
-					<ul class="aro-site-picker">
+					<ul class="axle-rom-site-picker">
 						<?php foreach ( array_slice( $sites, 0, $limit ) as $site ) : ?>
 							<li>
 								<label>
@@ -467,11 +468,11 @@ final class NetworkPage implements Service {
 		}
 		?>
 		<div class="axle-stats">
-			<div class="axle-stat <?php echo $blocked ? 'axle-stat--error' : 'axle-stat--good'; ?>">
+			<div class="axle-stat <?php echo esc_attr( $blocked ? 'axle-stat--error' : 'axle-stat--good' ); ?>">
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( $blocked ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'attempts blocked', 'axle-read-only-mode' ); ?></span>
 			</div>
-			<div class="axle-stat <?php echo $sites ? 'axle-stat--warning' : 'axle-stat--good'; ?>">
+			<div class="axle-stat <?php echo esc_attr( $sites ? 'axle-stat--warning' : 'axle-stat--good' ); ?>">
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( count( $sites ) ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'sites with blocked attempts', 'axle-read-only-mode' ); ?></span>
 			</div>
@@ -489,7 +490,7 @@ final class NetworkPage implements Service {
 		}
 
 		?>
-		<section class="axle-card aro-blocked">
+		<section class="axle-card axle-rom-blocked">
 			<h2 class="axle-card__title">
 				<?php
 				echo esc_html(
@@ -503,7 +504,7 @@ final class NetworkPage implements Service {
 				<div class="axle-empty"><p><?php esc_html_e( 'Nothing yet. Attempts to save, upload, comment or submit a form on any covered site will be listed here, with the site they came from.', 'axle-read-only-mode' ); ?></p></div>
 			<?php else : ?>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php echo esc_attr__( 'Blocked on each site', 'axle-read-only-mode' ); ?>">
-				<table class="widefat striped aro-site-log">
+				<table class="widefat striped axle-rom-site-log">
 					<thead>
 						<tr>
 							<th scope="col"><?php esc_html_e( 'Site', 'axle-read-only-mode' ); ?></th>
@@ -525,7 +526,7 @@ final class NetworkPage implements Service {
 
 				<h3><?php esc_html_e( 'Latest attempts across the network', 'axle-read-only-mode' ); ?></h3>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php echo esc_attr__( 'Latest attempts across the network', 'axle-read-only-mode' ); ?>">
-				<table class="widefat striped aro-network-log">
+				<table class="widefat striped axle-rom-network-log">
 					<thead>
 						<tr>
 							<th scope="col"><?php esc_html_e( 'When', 'axle-read-only-mode' ); ?></th>
@@ -539,7 +540,7 @@ final class NetworkPage implements Service {
 					<tbody>
 						<?php foreach ( $this->network->log->recent() as $entry ) : ?>
 							<tr>
-								<td><?php echo ToolsPage::time_tag( (int) $entry['time'], get_option( 'time_format' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in time_tag(). ?></td>
+								<td><?php echo wp_kses( ToolsPage::time_tag( (int) $entry['time'] ), Html::allowed() ); ?></td>
 								<td><?php echo esc_html( '' !== $entry['name'] ? $entry['name'] : '#' . $entry['site_id'] ); ?></td>
 								<td><?php echo esc_html( $this->who( $entry ) ); ?></td>
 								<td><?php echo esc_html( ToolsPage::source_label( (string) ( $entry['source'] ?? '' ) ) ); ?></td>
@@ -579,7 +580,7 @@ final class NetworkPage implements Service {
 			'ability' => __( 'Unfrozen by an AI agent or app', 'axle-read-only-mode' ),
 		);
 		?>
-		<section class="axle-card aro-history">
+		<section class="axle-card axle-rom-history">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Recent network freezes', 'axle-read-only-mode' ); ?></h2>
 			<?php if ( ! $entries ) : ?>
 				<div class="axle-empty"><p><?php esc_html_e( 'No network freezes yet. Each one is listed here once it ends, with how many attempts it blocked across the network.', 'axle-read-only-mode' ); ?></p></div>
@@ -601,7 +602,7 @@ final class NetworkPage implements Service {
 							<?php $by = get_userdata( (int) $entry['by'] ); ?>
 							<tr>
 								<td>
-									<?php echo AxleUi::relative_time( (int) $entry['start'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi. ?><br>
+									<?php echo wp_kses( AxleUi::relative_time( (int) $entry['start'] ), Html::allowed() ); ?><br>
 									<span class="axle-muted"><?php echo esc_html( $by ? $by->display_name : ( BlockedLog::ERASED === (int) $entry['by'] ? __( '(removed)', 'axle-read-only-mode' ) : __( 'WP-CLI', 'axle-read-only-mode' ) ) ); ?></span>
 								</td>
 								<td><?php echo esc_html( human_time_diff( (int) $entry['start'], (int) $entry['end'] ) ); ?></td>
@@ -629,14 +630,14 @@ final class NetworkPage implements Service {
 			'wp axle-read-only-mode off --network',
 		);
 		?>
-		<section class="axle-card aro-cli">
+		<section class="axle-card axle-rom-cli">
 			<h2 class="axle-card__title"><?php esc_html_e( 'From a deploy script', 'axle-read-only-mode' ); ?></h2>
 			<p><?php esc_html_e( 'Add --network to freeze the network. Without it, a command acts on the site given with --url.', 'axle-read-only-mode' ); ?></p>
-			<ul class="aro-commands">
+			<ul class="axle-rom-commands">
 				<?php foreach ( $commands as $command ) : ?>
 					<li>
 						<code class="axle-code"><?php echo esc_html( $command ); ?></code>
-						<button type="button" class="button button-small axle-copy" data-aro-copy="<?php echo esc_attr( $command ); ?>" data-aro-copied="<?php esc_attr_e( 'Copied.', 'axle-read-only-mode' ); ?>"><?php esc_html_e( 'Copy', 'axle-read-only-mode' ); ?></button>
+						<button type="button" class="button button-small axle-copy" data-axle-rom-copy="<?php echo esc_attr( $command ); ?>" data-axle-rom-copied="<?php esc_attr_e( 'Copied.', 'axle-read-only-mode' ); ?>"><?php esc_html_e( 'Copy', 'axle-read-only-mode' ); ?></button>
 					</li>
 				<?php endforeach; ?>
 			</ul>
@@ -660,10 +661,8 @@ final class NetworkPage implements Service {
 	 * Prints the result of the last action.
 	 */
 	private function render_notices(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only values set by our own redirect.
-		$done  = isset( $_GET['aro_done'] ) ? sanitize_key( wp_unslash( $_GET['aro_done'] ) ) : '';
-		$error = isset( $_GET['aro_error'] ) ? sanitize_key( wp_unslash( $_GET['aro_error'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$done  = Request::key( 'axle_rom_done' );
+		$error = Request::key( 'axle_rom_error' );
 
 		$messages = array(
 			'frozen'    => __( 'The network is frozen.', 'axle-read-only-mode' ),
@@ -678,7 +677,7 @@ final class NetworkPage implements Service {
 		if ( isset( $plan_say['done'][ $done ] ) ) {
 			printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html( $plan_say['done'][ $done ] ) );
 		} elseif ( isset( $plan_say['error'][ $error ] ) && 'no_sites' !== $error ) {
-			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $plan_say['error'][ $error ] ) );
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $plan_say['error'][ $error ] ) );
 		}
 
 		if ( isset( $messages[ $done ] ) ) {
@@ -687,10 +686,10 @@ final class NetworkPage implements Service {
 		if ( 'saved_with_errors' === $done ) {
 			printf( '<div class="notice notice-warning is-dismissible"><p>%s</p></div>', esc_html__( 'Settings saved, except the lines listed below.', 'axle-read-only-mode' ) );
 		} elseif ( 'add_failed' === $done ) {
-			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html__( 'That entry could not be added.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'That entry could not be added.', 'axle-read-only-mode' ) );
 		}
 		if ( 'no_sites' === $error ) {
-			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html__( 'Tick at least one site, or choose every site on the network.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'Tick at least one site, or choose every site on the network.', 'axle-read-only-mode' ) );
 		}
 	}
 
@@ -698,11 +697,11 @@ final class NetworkPage implements Service {
 	 * Handles the freeze form, buttons and admin bar links.
 	 */
 	public function handle_action(): void {
+		check_admin_referer( self::ACTION );
+
 		if ( ! current_user_can( self::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to freeze this network.', 'axle-read-only-mode' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$freezer = $this->network->freezer;
 		$task    = isset( $_REQUEST['task'] ) ? sanitize_key( wp_unslash( $_REQUEST['task'] ) ) : '';
@@ -715,14 +714,14 @@ final class NetworkPage implements Service {
 		switch ( $task ) {
 			case 'save_settings':
 			case 'add_allow':
-				$done = SettingsView::handle( $this->network->settings );
+				$done = SettingsView::handle( $this->network->settings, self::ACTION );
 				$tab  = 'settings';
 				break;
 
 			case 'plan_save':
 			case 'plan_cancel':
 				$tab    = 'plans';
-				$result = PlansView::handle( $this->network->planner, $task );
+				$result = PlansView::handle( $this->network->planner, $task, self::ACTION );
 				$done   = $result['done'];
 				$error  = $result['error'];
 				break;
@@ -738,7 +737,7 @@ final class NetworkPage implements Service {
 
 			case 'freeze':
 				$start = 0;
-				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === $_POST['when'] && '' !== $_POST['start'] ) {
+				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) && '' !== sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) {
 					try {
 						$start = ( new \DateTimeImmutable( sanitize_text_field( wp_unslash( $_POST['start'] ) ), wp_timezone() ) )->getTimestamp();
 					} catch ( \Exception $e ) {
@@ -746,7 +745,7 @@ final class NetworkPage implements Service {
 					}
 				}
 
-				$scope = isset( $_POST['scope'] ) && 'sites' === $_POST['scope'] ? 'sites' : 'all';
+				$scope = isset( $_POST['scope'] ) && 'sites' === sanitize_key( wp_unslash( $_POST['scope'] ) ) ? 'sites' : 'all';
 				$sites = isset( $_POST['sites'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['sites'] ) ) : array();
 				if ( 'sites' === $scope && ! array_filter( $sites ) ) {
 					$error = 'no_sites';
@@ -775,9 +774,9 @@ final class NetworkPage implements Service {
 			add_query_arg(
 				array_filter(
 					array(
-						'aro_done'  => $done,
-						'aro_error' => $error,
-						'tab'       => $tab,
+						'axle_rom_done'  => $done,
+						'axle_rom_error' => $error,
+						'tab'            => $tab,
 					)
 				),
 				self::page_url() 

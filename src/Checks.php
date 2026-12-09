@@ -136,7 +136,7 @@ final class Checks {
 		);
 
 		/**
-		 * Fires after the checks ran, from the screen, WP-CLI or an ability.
+		 * Fires after the checks ran, from the screen, WP-CLI or a planned freeze.
 		 *
 		 * @param array $result Items, the number of people editing, how many items need a look, and the context.
 		 */
