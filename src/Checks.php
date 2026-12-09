@@ -425,7 +425,13 @@ final class Checks {
 				_n( '%d order is waiting for payment', '%d orders are waiting for payment', $total, 'axle-read-only-mode' ),
 				$total
 			),
-			'detail' => __( 'Checkouts are paused, so these customers cannot finish paying until the freeze ends. Payment provider callbacks need the allow-list.', 'axle-read-only-mode' ),
+			'detail' => PaymentGrace::available()
+				? sprintf(
+					/* translators: %d: minutes after the freeze starts. */
+					_n( 'Customers already paying can finish during the first %d minute of the freeze. New checkouts wait until it ends.', 'Customers already paying can finish during the first %d minutes of the freeze. New checkouts wait until it ends.', PaymentGrace::minutes(), 'axle-read-only-mode' ),
+					PaymentGrace::minutes()
+				)
+				: __( 'Checkouts are paused, so these customers cannot finish paying until the freeze ends. Payment provider callbacks need the allow-list.', 'axle-read-only-mode' ),
 			'rows'   => $rows,
 			'count'  => $total,
 		);

@@ -38,3 +38,14 @@ spl_autoload_register(
 );
 
 add_action( 'plugins_loaded', array( Plugin::class, 'boot' ) );
+
+// Orders are read through the WooCommerce order API, so the order tables (HPOS) work.
+add_action(
+	'before_woocommerce_init',
+	static function () {
+		$features = 'Automattic\\WooCommerce\\Utilities\\FeaturesUtil';
+		if ( class_exists( $features ) ) {
+			call_user_func( array( $features, 'declare_compatibility' ), 'custom_order_tables', __FILE__, true );
+		}
+	}
+);

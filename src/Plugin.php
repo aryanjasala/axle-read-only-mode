@@ -93,6 +93,13 @@ final class Plugin {
 	private Green $green;
 
 	/**
+	 * Lets shoppers who are already paying finish when a freeze starts.
+	 *
+	 * @var PaymentGrace
+	 */
+	private PaymentGrace $grace;
+
+	/**
 	 * The network's freeze, history and log. Null on a single site.
 	 *
 	 * @var Network|null
@@ -131,6 +138,7 @@ final class Plugin {
 		$this->green    = new Green( $this->state, $this->freezer );
 		$this->checks   = new Checks();
 		$this->planner  = Planner::for_site( $this->freezer, $this->state );
+		$this->grace    = new PaymentGrace( $this->state );
 	}
 
 	/**
@@ -241,7 +249,7 @@ final class Plugin {
 		$services = array(
 			$this->log,
 			$this->planner,
-			new ToolsPage( $this->state, $this->freezer, $this->log, $this->history, $this->settings, $this->checks, $this->planner, $this->green ),
+			new ToolsPage( $this->state, $this->freezer, $this->log, $this->history, $this->settings, $this->checks, $this->planner, $this->green, $this->grace ),
 			new AdminBar( $this->state ),
 			new EditorLock( $this->state, $heads_up ),
 			$heads_up,
@@ -255,7 +263,7 @@ final class Plugin {
 		}
 
 		if ( $this->state->is_frozen() ) {
-			$blocker  = new Blocker( $this->state, $this->log );
+			$blocker  = new Blocker( $this->state, $this->log, $this->grace );
 			$services = array_merge(
 				$services,
 				array(
@@ -272,7 +280,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-read-only-mode', new Command( $this->state, $this->freezer, $this->log, $this->network, $this->settings, new SiteHealth( $this->state, $this->network, $this->settings, $this->planner ), $this->checks, $this->planner, $this->green ) );
+			\WP_CLI::add_command( 'axle-read-only-mode', new Command( $this->state, $this->freezer, $this->log, $this->network, $this->settings, new SiteHealth( $this->state, $this->network, $this->settings, $this->planner ), $this->checks, $this->planner, $this->green, $this->grace ) );
 		}
 	}
 }

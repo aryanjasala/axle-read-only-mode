@@ -99,6 +99,22 @@ final class Request {
 	}
 
 	/**
+	 * A value from the query or the posted form as plain text, keeping its case. For values such as order keys.
+	 *
+	 * @param string $key Field name.
+	 * @return string An empty string when it is missing or not a string.
+	 */
+	public static function field_text( string $key ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
+		if ( ! isset( $_REQUEST[ $key ] ) || ! is_string( $_REQUEST[ $key ] ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
+		return sanitize_text_field( wp_unslash( $_REQUEST[ $key ] ) );
+	}
+
+	/**
 	 * Whether the query or the posted form has a field at all, even empty.
 	 *
 	 * @param string $key Field name.

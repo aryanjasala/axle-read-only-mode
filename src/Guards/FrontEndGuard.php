@@ -76,9 +76,21 @@ final class FrontEndGuard implements Service {
 			return;
 		}
 
-		if ( is_user_logged_in() || $state->get( 'visitors' ) ) {
-			$this->blocker->stop( 'POST ' . Blocker::uri(), 'front-end', $area );
+		if ( ! is_user_logged_in() && ! $state->get( 'visitors' ) ) {
+			return;
 		}
+
+		$stop = function () use ( $area ): void {
+			$this->blocker->stop( 'POST ' . Blocker::uri(), 'front-end', $area );
+		};
+
+		// A payment callback is decided once WooCommerce can read orders, later in init and before it answers the callback.
+		if ( $this->blocker->waits_for_woocommerce() ) {
+			add_action( 'woocommerce_after_register_post_type', $stop, 0 );
+			return;
+		}
+
+		$stop();
 	}
 
 	/**

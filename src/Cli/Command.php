@@ -15,6 +15,7 @@ use AryanX\Axle\ReadOnlyMode\Green;
 use AryanX\Axle\ReadOnlyMode\Health\SiteHealth;
 use AryanX\Axle\ReadOnlyMode\Network;
 use AryanX\Axle\ReadOnlyMode\Notifier;
+use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Settings;
@@ -105,19 +106,28 @@ final class Command {
 	private ?Green $green;
 
 	/**
+	 * Lets shoppers who are already paying finish.
+	 *
+	 * @var PaymentGrace|null
+	 */
+	private ?PaymentGrace $grace;
+
+	/**
 	 * Sets up the command.
 	 *
-	 * @param State           $state    Saved freeze.
-	 * @param Freezer         $freezer  Starts, extends and ends freezes.
-	 * @param BlockedLog      $log      Blocked attempts.
-	 * @param Network|null    $network  The network's freeze, on multisite.
-	 * @param Settings|null   $settings This site's settings.
-	 * @param SiteHealth|null $health The Site Health check.
-	 * @param Checks|null     $checks The "Before you freeze" checks.
-	 * @param Planner|null    $planner This site's planned freezes.
-	 * @param Green|null      $green   Freeze until green.
+	 * @param State             $state    Saved freeze.
+	 * @param Freezer           $freezer  Starts, extends and ends freezes.
+	 * @param BlockedLog        $log      Blocked attempts.
+	 * @param Network|null      $network  The network's freeze, on multisite.
+	 * @param Settings|null     $settings This site's settings.
+	 * @param SiteHealth|null   $health The Site Health check.
+	 * @param Checks|null       $checks The "Before you freeze" checks.
+	 * @param Planner|null      $planner This site's planned freezes.
+	 * @param Green|null        $green   Freeze until green.
+	 * @param PaymentGrace|null $grace   Lets shoppers who are already paying finish.
 	 */
-	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Network $network = null, ?Settings $settings = null, ?SiteHealth $health = null, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null ) {
+	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Network $network = null, ?Settings $settings = null, ?SiteHealth $health = null, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null, ?PaymentGrace $grace = null ) {
+		$this->grace    = $grace;
 		$this->green    = $green;
 		$this->planner  = $planner;
 		$this->checks   = $checks ?? new Checks();
@@ -687,6 +697,11 @@ final class Command {
 		\WP_CLI::line( 'Visitor submissions paused: ' . ( $this->state->get( 'visitors' ) ? 'yes' : 'no' ) );
 		\WP_CLI::line( 'Scheduled tasks paused:     ' . ( $this->state->get( 'cron' ) ? 'yes' : 'no' ) );
 		\WP_CLI::line( 'Blocked so far:             ' . $this->log->count( $this->state->log_since() ) );
+
+		$until = $this->grace ? $this->grace->until() : 0;
+		if ( $this->grace && $until ) {
+			\WP_CLI::line( sprintf( 'Payments under way:         %s %s, %d order(s) came through', $this->grace->open() ? 'can finish until' : 'could finish until', wp_date( 'Y-m-d H:i', $until ), count( $this->grace->orders() ) ) );
+		}
 
 		$green = $this->state->green_status();
 		if ( '' !== $green ) {

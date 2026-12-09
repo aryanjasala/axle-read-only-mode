@@ -14,6 +14,7 @@ use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
 use AryanX\Axle\ReadOnlyMode\Guards\Blocker;
 use AryanX\Axle\ReadOnlyMode\History;
+use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
@@ -100,18 +101,27 @@ final class ToolsPage implements Service {
 	private ?Green $green;
 
 	/**
+	 * Lets shoppers who are already paying finish.
+	 *
+	 * @var PaymentGrace|null
+	 */
+	private ?PaymentGrace $grace;
+
+	/**
 	 * Sets up the screen.
 	 *
-	 * @param State        $state    Saved freeze.
-	 * @param Freezer      $freezer  Starts, extends and ends freezes.
-	 * @param BlockedLog   $log      Blocked attempts.
-	 * @param History      $history  Past freezes.
-	 * @param Settings     $settings This site's settings.
-	 * @param Checks       $checks   The "Before you freeze" checks.
-	 * @param Planner|null $planner  Planned freezes.
-	 * @param Green|null   $green    Freeze until green.
+	 * @param State             $state    Saved freeze.
+	 * @param Freezer           $freezer  Starts, extends and ends freezes.
+	 * @param BlockedLog        $log      Blocked attempts.
+	 * @param History           $history  Past freezes.
+	 * @param Settings          $settings This site's settings.
+	 * @param Checks            $checks   The "Before you freeze" checks.
+	 * @param Planner|null      $planner  Planned freezes.
+	 * @param Green|null        $green    Freeze until green.
+	 * @param PaymentGrace|null $grace    Lets shoppers who are already paying finish.
 	 */
-	public function __construct( State $state, Freezer $freezer, BlockedLog $log, History $history, Settings $settings, Checks $checks, ?Planner $planner = null, ?Green $green = null ) {
+	public function __construct( State $state, Freezer $freezer, BlockedLog $log, History $history, Settings $settings, Checks $checks, ?Planner $planner = null, ?Green $green = null, ?PaymentGrace $grace = null ) {
+		$this->grace    = $grace;
 		$this->green    = $green;
 		$this->planner  = $planner;
 		$this->checks   = $checks;
@@ -329,7 +339,7 @@ final class ToolsPage implements Service {
 				array(
 					'id'      => 'allow',
 					'title'   => __( 'What keeps working', 'axle-read-only-mode' ),
-					'content' => '<p>' . esc_html__( 'On the Settings tab, the allow-list names requests, ajax actions, paths and users that keep working during a freeze, such as a payment webhook. Emails tell you when a freeze starts, ends or is extended.', 'axle-read-only-mode' ) . '</p>',
+					'content' => '<p>' . esc_html__( 'On the Settings tab, the allow-list names requests, ajax actions, paths and users that keep working during a freeze, such as a payment webhook. With WooCommerce, payments that began before a freeze can finish during its first minutes without it. Emails tell you when a freeze starts, ends or is extended.', 'axle-read-only-mode' ) . '</p>',
 				),
 			)
 		);
@@ -681,6 +691,9 @@ final class ToolsPage implements Service {
 				?>
 			</p>
 			<p><?php esc_html_e( 'A network freeze applies on every site it covers. It cannot be lifted from a site, and it overrides anything set here.', 'axle-read-only-mode' ); ?></p>
+			<?php if ( $this->grace && $this->grace->until() ) : ?>
+				<dl class="axle-facts"><?php $this->render_grace(); ?></dl>
+			<?php endif; ?>
 			<?php if ( current_user_can( NetworkPage::capability() ) ) : ?>
 				<div class="axle-actions"><a class="button" href="<?php echo esc_url( NetworkPage::page_url() ); ?>"><?php esc_html_e( 'Manage in Network Admin', 'axle-read-only-mode' ); ?></a></div>
 			<?php endif; ?>
@@ -782,6 +795,7 @@ final class ToolsPage implements Service {
 					<dt><?php esc_html_e( 'Can still edit', 'axle-read-only-mode' ); ?></dt>
 					<dd><?php echo esc_html( implode( ', ', wp_list_pluck( $exempt, 'display_name' ) ) ); ?></dd>
 				<?php endif; ?>
+				<?php $this->render_grace(); ?>
 			</dl>
 
 			<div class="axle-actions">
@@ -799,6 +813,65 @@ final class ToolsPage implements Service {
 				?>
 			</div>
 		</section>
+		<?php
+	}
+
+	/**
+	 * Prints the facts about shoppers who were already paying: until when they
+	 * can finish, and the orders that came through.
+	 */
+	private function render_grace(): void {
+		$until = $this->grace ? $this->grace->until() : 0;
+		if ( ! $this->grace || ! $until ) {
+			return;
+		}
+
+		$orders = $this->grace->listed();
+		?>
+		<dt><?php esc_html_e( 'Shoppers already paying', 'axle-read-only-mode' ); ?></dt>
+		<dd class="axle-rom-grace">
+			<?php
+			if ( $this->grace->open() ) {
+				printf(
+					/* translators: %s: when the grace window ends, such as "in 8 minutes". */
+					esc_html__( 'Orders already in payment when the freeze started can still finish. The window closes %s. New checkouts wait.', 'axle-read-only-mode' ),
+					wp_kses( AxleUi::relative_time( $until ), Html::allowed() )
+				);
+			} else {
+				printf(
+					/* translators: %s: when the grace window ended, such as "5 minutes ago". */
+					esc_html__( 'The window for orders already in payment when the freeze started closed %s. Every checkout waits now.', 'axle-read-only-mode' ),
+					wp_kses( AxleUi::relative_time( $until ), Html::allowed() )
+				);
+			}
+			?>
+			<?php if ( $orders ) : ?>
+				<ul class="axle-rom-grace__orders">
+					<?php foreach ( $orders as $order ) : ?>
+						<li>
+							<a href="<?php echo esc_url( $order['url'] ); ?>">
+								<?php
+								/* translators: %s: order number. */
+								echo esc_html( sprintf( __( 'Order #%s', 'axle-read-only-mode' ), $order['number'] ) );
+								?>
+							</a>
+							<?php
+							if ( $order['paid'] ) {
+								self::badge( 'good', __( 'Paid', 'axle-read-only-mode' ) );
+							} else {
+								self::badge( 'warning', __( 'Not paid yet', 'axle-read-only-mode' ) );
+							}
+							?>
+							<span class="axle-muted"><?php echo esc_html( $order['status'] ); ?></span>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+			<?php elseif ( $this->grace->open() ) : ?>
+				<p class="axle-muted"><?php esc_html_e( 'No payment has come through yet.', 'axle-read-only-mode' ); ?></p>
+			<?php else : ?>
+				<p class="axle-muted"><?php esc_html_e( 'No payment came through in that time.', 'axle-read-only-mode' ); ?></p>
+			<?php endif; ?>
+		</dd>
 		<?php
 	}
 
@@ -1026,7 +1099,12 @@ final class ToolsPage implements Service {
 			return;
 		}
 
-		self::badge( 'good', 'code' === ( $entry['via'] ?? '' ) ? __( 'Allowed by code', 'axle-read-only-mode' ) : __( 'Allowed', 'axle-read-only-mode' ) );
+		$labels = array(
+			'code'    => __( 'Allowed by code', 'axle-read-only-mode' ),
+			'payment' => __( 'Allowed: already paying', 'axle-read-only-mode' ),
+		);
+
+		self::badge( 'good', $labels[ $entry['via'] ?? '' ] ?? __( 'Allowed', 'axle-read-only-mode' ) );
 	}
 
 	/**

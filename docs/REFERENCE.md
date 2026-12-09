@@ -190,7 +190,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_blocked` | action | `( string $where, string $source, int $user_id, string $area )`. Every blocked request, including the ones the log leaves out. `$area` is `content` or `code`. For an outside log or an alert channel |
 | `axle_read_only_mode_checked` | action | `( array $result )`. The Before you freeze checks ran, from the screen or WP-CLI. `$result` has `items`, `editing`, `attention` and `context` |
 | `axle_read_only_mode_scheduled_started` | action | `( array $state )`. A freeze that was set for later, with "At" or on the Planned tab, has started. Fires on the first request after its start time, after the check before freezing ran again |
-| `axle_read_only_mode_allowed` | action | `( string $where, string $source, int $user_id, string $via, string $area )`. Every request the allow-list (`settings`) or a filter (`code`) let through a freeze, including the ones the log leaves out |
+| `axle_read_only_mode_allowed` | action | `( string $where, string $source, int $user_id, string $via, string $area )`. Every request the allow-list (`settings`), a filter (`code`) or the grace window for payments already under way (`payment`) let through a freeze, including the ones the log leaves out |
 | `axle_read_only_mode_allow_list_saved` | action | `( array $allow, bool $network )`. The allow-list was saved, from the screen, WP-CLI or a suggestion button |
 | `axle_read_only_mode_notify_settings_saved` | action | `( array $notify, bool $network )`. The email settings were saved |
 | `axle_read_only_mode_notified` | action | `( string $event, string[] $recipients, string $subject, bool $sent, array $freeze, bool $network )`. An email was handed to `wp_mail()` |
@@ -260,6 +260,38 @@ The settings run first and the existing filters run after them, so code can stil
 The email is plain text, sent with `wp_mail()`. It says who, why and until when. For `ended` and `expired` it says how many attempts were blocked and links to the list. The same event sends at most one email per minute, so a script that freezes and unfreezes in a loop cannot flood an inbox. A freeze ends and a scheduled one starts on the first request after the time, so a quiet site can be a little late.
 
 A network freeze emails the network admin (or the recipients on the network's Settings tab) and says which sites it covers.
+
+## Shoppers already paying
+
+When a freeze that covers content starts, payments that began before it can finish for a few minutes (10 by default). New checkouts wait. This needs WooCommerce, and reads orders through its order API, so it works with HPOS and with orders stored as posts.
+
+A request gets through when all of these hold:
+
+- the grace window of the freeze in force is still open (the `AXLE_READ_ONLY_MODE` constant has no start time, so it gets none);
+- the request is matched to an order (below);
+- the order was made before the freeze started;
+- the order is still waiting for payment: `pending`, `failed` (the shopper can try again) or `on-hold`.
+
+| Request | How the order is found |
+| --- | --- |
+| A POST to the order-pay or order-received page, or to any `?wc-api=` callback | The order key in `key` or `order_key`, the way most providers come back |
+| PayPal Standard (`?wc-api=WC_Gateway_Paypal`) | `custom`, with the order ID and key |
+| Stripe webhook (`?wc-api=wc_stripe`) | The payment intent in the event, matched to `_stripe_intent_id` |
+| WooPayments webhook (`/wc/v3/payments/webhook`) | The payment intent, matched to `_intent_id` |
+| WooPayments after the bank's check (admin-ajax `update_order_status`) | `order_id`, with `intent_id` matching the order's `_intent_id` |
+| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit |
+
+Returns from a payment page that use GET, such as Stripe's after 3-D Secure, never needed this: a freeze does not block GET requests. The provider's own handler still checks every request (signatures, nonces): the grace window only decides whether the freeze stands in its way.
+
+Each request that gets through is logged as allowed (`via`: `payment`, "Allowed: already paying"), and its order goes on the status card with its status now (Paid or Not paid yet), linked to the order. `wp axle-read-only-mode status` says until when payments can finish and how many orders came through.
+
+| Hook | Type | Use |
+| --- | --- | --- |
+| `axle_read_only_mode_payment_grace_minutes` | filter | `( int $minutes )`. The grace window. Default 10, clamped 0 to 60. `0` turns it off |
+| `axle_read_only_mode_paying_statuses` | filter | `( string[] $statuses )`. Order statuses that count as still paying, without `wc-`. Default `pending`, `failed`, `on-hold` |
+| `axle_read_only_mode_paying_order` | filter | `( int $order_id, string $source, ?WP_REST_Request $request )`. The order a refused request pays for, for a provider this plugin does not know. `$source` is `front-end`, `ajax` or `rest`. The rules above still apply to what it returns |
+| `axle_read_only_mode_payment_grace_listed` | filter | `( int $limit )`. Orders listed on the status card per freeze. Default 50 |
+| `axle_read_only_mode_payment_let_through` | action | `( int $order_id, int $start )`. A payment under way got through a freeze, the first time for its order |
 
 ## Planned freezes
 
@@ -380,6 +412,7 @@ $freezer->unfreeze();
 | `axle_read_only_mode_plans` | The planned freezes: next start, length, scope, repeat days, lead, who planned it. Small, and loaded with every request so a plan starts on time |
 | `axle_read_only_mode_plan_run_<id>_<start>`, `axle_read_only_mode_plan_mail_<id>_<start>` | Mark a plan occurrence as started, or its heads-up email as sent, so busy sites do each once |
 | `axle_read_only_mode_start_findings` | What the check before freezing found when the last planned freeze started, for the start email |
+| `axle_read_only_mode_payment_grace` | The orders whose payment got through the grace window of the current or last freeze: order ID and when, and the start of that freeze |
 | `axle_read_only_mode_dismissed_start` (user meta) | Set when someone dismisses the "Get started" card |
 | `axle-read-only-mode:<site ID>:<user ID>:post:<id>` (browser local storage) | Your unsaved changes in the block editor, kept while the site is read-only. Removed when they are saved, when you choose the saved version, or after 7 days |
 | `axle_read_only_mode_expired_<start>`, `axle_read_only_mode_started_<start>` | Mark a freeze as expired, or a scheduled one as started, so busy sites record each once |
