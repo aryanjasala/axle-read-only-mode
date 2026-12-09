@@ -18,9 +18,10 @@ defined( 'ABSPATH' ) || exit;
  *
  * Every logged-in attempt is kept. Anonymous attempts (bots, visitors posting
  * forms) stop being written after the first few per freeze, so a busy site
- * does not rewrite this option on every blocked request. Entries keep the user
- * ID and the address without its query string, and take part in the WordPress
- * personal data export and erase tools.
+ * does not rewrite this option on every blocked request. The counts still
+ * include every one of them: see Tally. Entries keep the user ID and the
+ * address without its query string, and take part in the WordPress personal
+ * data export and erase tools.
  */
 final class BlockedLog implements Service, LogCounter {
 
@@ -48,14 +49,23 @@ final class BlockedLog implements Service, LogCounter {
 	private ?History $network_history;
 
 	/**
+	 * The real number of requests, which the capped rows cannot give.
+	 *
+	 * @var Tally
+	 */
+	private Tally $tally;
+
+	/**
 	 * Sets up the log.
 	 *
 	 * @param History      $history         Freeze history.
 	 * @param History|null $network_history The network's freeze history, on multisite.
+	 * @param Tally|null   $tally           The counts. Default: this site's.
 	 */
-	public function __construct( History $history, ?History $network_history = null ) {
+	public function __construct( History $history, ?History $network_history = null, ?Tally $tally = null ) {
 		$this->history         = $history;
 		$this->network_history = $network_history;
+		$this->tally           = $tally ?? new Tally();
 	}
 
 	/**
@@ -76,6 +86,8 @@ final class BlockedLog implements Service, LogCounter {
 	 * @param string $area   What the request would have changed: content or code. Empty when not known.
 	 */
 	public function add( string $where, string $source, int $since = 0, string $area = '' ): void {
+		$this->tally->add( 'blocked', $since );
+
 		$log = $this->all();
 
 		if ( ! get_current_user_id() && $this->visitor_entries( $log, $since ) >= $this->visitor_limit() ) {
@@ -98,6 +110,8 @@ final class BlockedLog implements Service, LogCounter {
 	 * @param string $area   What the request would have changed: content or code. Empty when not known.
 	 */
 	public function add_allowed( string $where, string $source, string $via, int $since = 0, string $area = '' ): void {
+		$this->tally->add( 'allowed', $since );
+
 		$log = $this->all();
 
 		if ( $this->allowed_entries( $log, $since ) >= $this->allowed_limit() ) {
@@ -224,30 +238,36 @@ final class BlockedLog implements Service, LogCounter {
 	}
 
 	/**
-	 * Number of blocked attempts. Requests that were let through are not counted.
+	 * Number of blocked attempts, including the ones the log left out. Requests that were let through are not counted.
 	 *
-	 * @param int $since Only entries from this time on, 0 for all.
+	 * @param int $since The freeze: 0 for the site's own, or the start of the network freeze that covers the site.
 	 * @return int
 	 */
 	public function count( int $since = 0 ): int {
-		return count( $this->blocked_only( $this->all( $since ) ) );
+		$rows = count( $this->blocked_only( $this->all( $since ) ) );
+
+		// A log written before counts existed has rows only.
+		return max( $rows, (int) $this->tally->get( 'blocked', $since ) );
 	}
 
 	/**
-	 * Number of requests the allow-list or a filter let through.
+	 * Number of requests the allow-list or a filter let through, including the ones the log left out.
 	 *
-	 * @param int $since Only entries from this time on, 0 for all.
+	 * @param int $since The freeze: 0 for the site's own, or the start of the network freeze that covers the site.
 	 * @return int
 	 */
 	public function count_allowed( int $since = 0 ): int {
-		return count( $this->all( $since ) ) - $this->count( $since );
+		$rows = count( $this->all( $since ) ) - count( $this->blocked_only( $this->all( $since ) ) );
+
+		return max( $rows, (int) $this->tally->get( 'allowed', $since ) );
 	}
 
 	/**
-	 * Empties the log.
+	 * Empties the log and its counts.
 	 */
 	public function clear(): void {
 		delete_option( self::OPTION );
+		$this->tally->clear();
 	}
 
 	/**

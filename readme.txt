@@ -47,7 +47,7 @@ From 15 minutes before (you can change it per plan), everyone who is writing see
 
 = Nothing typed during a freeze is lost =
 
-If a freeze starts while you are writing in the block editor, your changes stay in the editor and a copy waits in your browser. One notice says when the freeze ends. When it ends, your changes are saved for you, unless the post changed on the server meanwhile. Then you see both versions and choose which one to keep. Nothing is overwritten without a choice. In the classic editor, Update does nothing during a freeze and the form keeps what you typed.
+If a freeze starts while you are writing in the block editor, your changes stay in the editor and a copy waits in your browser. One notice says when the freeze ends. When it ends, your changes are saved for you, unless the post changed on the server meanwhile. Then you see both versions and choose which one to keep. Nothing is overwritten without a choice. If you closed the tab, the copy is offered when you open the post again, and goes in only when you say so. Copies belong to one site and one person, and are dropped after 7 days. In the classic editor, Update does nothing during a freeze and the form keeps what you typed.
 
 = Freeze until the smoke test passes =
 
@@ -71,7 +71,7 @@ The admin screens, REST API, XML-RPC, block editor, abilities, visitor submissio
 
 = See what was blocked =
 
-Every blocked attempt is listed: who tried, when, and what (a post save, an upload, a REST request, a contact form). After the move you know exactly which edits to redo on the new server. The last ten freezes are kept too, with how many attempts each one blocked.
+Every blocked attempt is listed: who tried, when, and what (a post save, an upload, a REST request, a contact form). After the move you know exactly which edits to redo on the new server. The last ten freezes are kept too, with how many attempts each one blocked. The count includes every attempt, also when a busy store refuses hundreds of checkouts and the list keeps only the first few visitors. Planning the next freeze keeps the list until that freeze starts, and requests that only read, such as the WooCommerce mini cart or a product filter, never fill it.
 
 = Freeze safely =
 

@@ -26,7 +26,7 @@ final class AdminGuard implements Service {
 
 	/**
 	 * Admin-ajax actions that only read data, or only save personal screen
-	 * preferences, and keep working during a freeze.
+	 * preferences, and keep working during a freeze. Not logged.
 	 */
 	public const READ_ONLY_AJAX = array(
 		'heartbeat',
@@ -53,6 +53,12 @@ final class AdminGuard implements Service {
 		'health-check-site-status-result',
 		'health-check-get-sizes',
 		'axle_read_only_mode_check',
+		// Live search and product filters that visitors use on the front end.
+		'searchwp_live_search',
+		'relevanssi_live_search',
+		'ajaxsearchlite_search',
+		'jet_smart_filters',
+		'woof_draw_products',
 	);
 
 	/**

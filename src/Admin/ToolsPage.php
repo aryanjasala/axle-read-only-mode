@@ -12,6 +12,7 @@ use AryanX\Axle\ReadOnlyMode\BlockedLog;
 use AryanX\Axle\ReadOnlyMode\Checks;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
+use AryanX\Axle\ReadOnlyMode\Guards\Blocker;
 use AryanX\Axle\ReadOnlyMode\History;
 use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Request;
@@ -662,7 +663,7 @@ final class ToolsPage implements Service {
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'The network froze this site', 'axle-read-only-mode' ); ?></h2>
 				<?php if ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-now="<?php echo esc_attr( (string) time() ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -712,7 +713,7 @@ final class ToolsPage implements Service {
 					);
 					?>
 				<?php elseif ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-now="<?php echo esc_attr( (string) time() ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -1036,6 +1037,7 @@ final class ToolsPage implements Service {
 		$ended   = array(
 			'user'          => __( 'Unfrozen', 'axle-read-only-mode' ),
 			'cli'           => __( 'Unfrozen by WP-CLI', 'axle-read-only-mode' ),
+			'replaced'      => __( 'Replaced by a scheduled freeze', 'axle-read-only-mode' ),
 			'expired'       => __( 'Ended on time', 'axle-read-only-mode' ),
 			'ability'       => __( 'Unfrozen by an AI agent or app', 'axle-read-only-mode' ),
 			'green'         => __( 'Smoke test passed', 'axle-read-only-mode' ),
@@ -1116,8 +1118,14 @@ final class ToolsPage implements Service {
 		$error    = Request::key( 'axle_rom_error' );
 		$plan_say = PlansView::messages();
 
-		if ( 'no_smoke_test' === $error ) {
-			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ) );
+		$errors = array(
+			'no_smoke_test'     => __( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ),
+			'start_past'        => __( 'Nothing was frozen. Choose a start time in the future, or choose Now.', 'axle-read-only-mode' ),
+			'already_frozen'    => __( 'Nothing changed: the site is already frozen. Add time or unfreeze it below.', 'axle-read-only-mode' ),
+			'already_scheduled' => __( 'Nothing changed: a freeze is already scheduled. Cancel it below first to freeze now or at another time.', 'axle-read-only-mode' ),
+		);
+		if ( isset( $errors[ $error ] ) ) {
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $errors[ $error ] ) );
 		}
 		if ( isset( $plan_say['error'][ $error ] ) ) {
 			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $plan_say['error'][ $error ] ) );
@@ -1225,6 +1233,12 @@ final class ToolsPage implements Service {
 				break;
 
 			case 'quick_freeze':
+				// A link or form from before this freeze was set must not replace it.
+				$error = $this->busy();
+				if ( '' !== $error ) {
+					break;
+				}
+
 				// One click, no question: counted before the freeze starts, and said in the notice after.
 				$editing = count( $this->checks->editors( get_current_user_id() ) );
 				$this->freezer->freeze( array( 'minutes' => $minutes ? $minutes : Freezer::default_duration() ) );
@@ -1232,6 +1246,11 @@ final class ToolsPage implements Service {
 				break;
 
 			case 'freeze':
+				$error = $this->busy();
+				if ( '' !== $error ) {
+					break;
+				}
+
 				$until_green = ! empty( $_POST['until_green'] );
 				if ( $until_green && ! Green::available() ) {
 					$error = 'no_smoke_test';
@@ -1239,8 +1258,14 @@ final class ToolsPage implements Service {
 				}
 
 				$start = 0;
-				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) ) {
-					$start = self::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) );
+				if ( isset( $_POST['when'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) ) {
+					$start = isset( $_POST['start'] ) ? self::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : 0;
+
+					// "At" with no time, or a time that has passed, would freeze the site now. Plans refuse that too.
+					if ( $start <= time() ) {
+						$error = 'start_past';
+						break;
+					}
 				}
 
 				$this->freezer->freeze(
@@ -1260,19 +1285,60 @@ final class ToolsPage implements Service {
 				break;
 		}
 
-		$back = 'GET' === ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ? wp_get_referer() : false;
+		$back = '' === $error ? self::back_to( $task ) : '';
 		wp_safe_redirect(
-			$back ? $back : add_query_arg(
+			'' !== $back ? $back : add_query_arg(
 				array_filter(
 					array(
 						'axle_rom_done'    => $done,
 						'axle_rom_error'   => $error,
 						'axle_rom_editing' => $editing,
-					) 
+					)
 				),
-				self::page_url( $tab ) 
-			) 
+				self::page_url( $tab )
+			)
 		);
 		exit;
+	}
+
+	/**
+	 * Why a new freeze cannot start from the screen or the admin bar: one is already running or scheduled.
+	 *
+	 * The form and the quick freeze only show when neither is, so this catches
+	 * a page or a link from before. WP-CLI `on --replace` can still carry a
+	 * running freeze on.
+	 *
+	 * @return string An error code, or an empty string when a freeze can start.
+	 */
+	private function busy(): string {
+		if ( $this->state->is_running() ) {
+			return 'already_frozen';
+		}
+
+		return $this->state->is_scheduled() ? 'already_scheduled' : '';
+	}
+
+	/**
+	 * Where an admin bar link returns to: the page it was clicked on.
+	 *
+	 * "Unfreeze now" and "Add 30 minutes" in the admin bar keep you where you
+	 * were working. The quick freeze comes to this screen, because its notice
+	 * says who it interrupted and offers Undo. Buttons on this screen post, and
+	 * links on it (Undo) come back to it, so both get their notice here.
+	 *
+	 * @param string $task The task that ran.
+	 * @return string The address to return to, or an empty string for this screen.
+	 */
+	private static function back_to( string $task ): string {
+		if ( 'GET' !== Blocker::method() || ! in_array( $task, array( 'unfreeze', 'extend' ), true ) ) {
+			return '';
+		}
+
+		$referer = wp_get_referer();
+		if ( ! $referer || false !== strpos( $referer, 'page=' . self::SLUG ) ) {
+			return '';
+		}
+
+		return $referer;
 	}
 }
