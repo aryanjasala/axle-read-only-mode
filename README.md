@@ -33,23 +33,23 @@ When you move a site to a new server, or replace the live database with one from
 
 ## Features
 
-- **Check before freezing**: a "Before you freeze" card shows who has a post open in the editor, scheduled posts and tasks due during the freeze, and WooCommerce orders waiting for payment. It updates as you change the length, start or scope, and it only informs
-- **Freeze until green**: with Axle Smoke Test active, a freeze can end when the smoke test passes instead of at a time. It asks Smoke Test for a run, ends on the first green result, and stays on after a red one, with the reason on the status card and in an email. Smoke Test can roll an update back inside it. A hard limit (two hours by default) ends it with a warning, so a stuck run cannot freeze the site forever
-- **Planned freezes with a heads-up**: plan a freeze for later, once or every week on chosen days. From 15 minutes before (you choose), everyone who is writing sees a countdown in wp-admin and in the block editor, and people with a post open can get an email. The plan starts on the first request after its time, even when WP-Cron is late, and the check before freezing runs again at the start
-- **Nothing typed during a freeze is lost**: in the block editor your changes wait in the browser, and are saved when the freeze ends, unless the post changed on the server meanwhile. Then you see both versions and choose. The classic editor keeps its form
-- **Freeze part of the site**: Everything (the default), Content only (settings, plugins, themes and updates keep working) or Settings and code only (editors and visitors keep working)
-- **wp-admin** still opens, but saves, uploads, settings and plugin changes are refused
-- **Block editor** disables Save and Publish and says why, including for people who already have it open
-- **REST and XML-RPC** writes get `423 Locked`. Reads still work
-- **Visitors** posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
-- **Shoppers already paying can finish**: for the first 10 minutes of a freeze, WooCommerce orders made before it can still be paid (the return from the payment page and the webhooks of Stripe, WooPayments and PayPal). New checkouts wait, and the status card lists the orders that came through. Works with HPOS
-- **WP-Cron** is held back and runs when the freeze ends
-- **End time**, schedule, +30 minutes and +1 hour, and quick freeze from the admin bar
-- **Allow-list**: keep a payment webhook, one form, a REST route, an AJAX action or a user working during a freeze, with suggestions for WooCommerce, Stripe and Gravity Forms. Requests let through are logged as allowed
-- **Multisite**: freeze the whole network or chosen sites from Network Admin, while each site can still freeze itself. A network freeze shows as "frozen by the network" on every site
-- **Email** when a freeze starts, ends, ends by itself, is extended or a scheduled freeze starts. Off by default
-- **Site Health** check for a freeze that ran past its end time, has no end after 6 hours, or is forced by wp-config.php
-- **Blocked attempts** listed (who, when, what), and the last ten freezes kept
+- Check before freezing: a "Before you freeze" card shows who has a post open in the editor, scheduled posts and tasks due during the freeze, and WooCommerce orders waiting for payment. It updates as you change the length, start or scope, and it only informs
+- Freeze until green: with Axle Smoke Test active, a freeze can end when the smoke test passes instead of at a time. It asks Smoke Test for a run, ends on the first green result, and stays on after a red one, with the reason on the status card and in an email. Smoke Test can roll an update back inside it. A hard limit (two hours by default) ends it with a warning, so a stuck run cannot freeze the site forever
+- Planned freezes with a heads-up: plan a freeze for later, once or every week on chosen days. From 15 minutes before (you choose), everyone who is writing sees a countdown in wp-admin and in the block editor, and people with a post open can get an email. The plan starts on the first request after its time, even when WP-Cron is late, and the check before freezing runs again at the start
+- Nothing typed during a freeze is lost: in the block editor your changes wait in the browser, and are saved when the freeze ends, unless the post changed on the server meanwhile. Then you see both versions and choose. The classic editor keeps its form
+- Freeze part of the site: Everything (the default), Content only (settings, plugins, themes and updates keep working) or Settings and code only (editors and visitors keep working)
+- wp-admin still opens, but saves, uploads, settings and plugin changes are refused
+- Block editor disables Save and Publish and says why, including for people who already have it open
+- REST and XML-RPC writes get `423 Locked`. Reads still work
+- Visitors posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
+- Shoppers already paying can finish: for the first 10 minutes of a freeze, WooCommerce orders made before it can still be paid (the return from the payment page and the webhooks of Stripe, WooPayments and PayPal). New checkouts wait, and the status card lists the orders that came through. Works with HPOS
+- WP-Cron is held back and runs when the freeze ends
+- End time, schedule, +30 minutes and +1 hour, and quick freeze from the admin bar
+- Allow-list: keep a payment webhook, one form, a REST route, an AJAX action or a user working during a freeze, with suggestions for WooCommerce, Stripe and Gravity Forms. Requests let through are logged as allowed
+- Multisite: freeze the whole network or chosen sites from Network Admin, while each site can still freeze itself. A network freeze shows as "frozen by the network" on every site
+- Email when a freeze starts, ends, ends by itself, is extended or a scheduled freeze starts. Off by default
+- Site Health check for a freeze that ran past its end time, has no end after 6 hours, or is forced by wp-config.php
+- Blocked attempts listed (who, when, what), and the last ten freezes kept
 - Logging in always works, so an admin can always unfreeze
 
 ## Install
