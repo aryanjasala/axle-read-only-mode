@@ -5,9 +5,9 @@
 | Surface | During a freeze |
 | --- | --- |
 | wp-admin | Any POST, any link carrying a nonce, `post-new.php` and `upgrade.php` get `423`. Screens still open, and so do searching, filtering, sorting and paging any list (Posts, Media, Comments, Users, other plugins' lists). Bulk actions, Empty Trash and Change role are still refused |
-| admin-ajax | Blocked unless the action only reads (heartbeat, media queries, link search, screen preferences and similar) |
-| REST API | `POST`, `PUT`, `PATCH`, `DELETE` get `423`. `GET` works. Saving editor preferences to `/wp/v2/users/me` is allowed, other profile changes are not |
-| Front end | Form posts (comments, checkouts, contact forms) get `503` with `Retry-After`. `wp-login.php` is never blocked |
+| admin-ajax | Blocked unless the action only reads (heartbeat, media queries, link search, screen preferences, and live search and product filters on the front end: SearchWP and Relevanssi live search, Ajax Search Lite, JetSmartFilters, HUSKY) |
+| REST API | `POST`, `PUT`, `PATCH`, `DELETE` get `423`. `GET` works. Saving editor preferences to `/wp/v2/users/me` is allowed, other profile changes are not. Block previews and FacetWP filters (`/facetwp/v1/refresh`) only read, so they work |
+| Front end | Form posts (comments, checkouts, contact forms) get `503` with `Retry-After`. `wp-login.php` is never blocked. The WooCommerce mini cart (`?wc-ajax=get_refreshed_fragments`) and variation lookups (`?wc-ajax=get_variation`) are sent as POST but only read, so they keep working and are not logged |
 | XML-RPC | Off |
 | WP-Cron | Held back (optional) |
 | Automatic updates | Off |
@@ -147,12 +147,16 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_allowed_ajax_actions` | filter | `( string[] $actions )`. Admin-ajax actions that keep working: the read-only ones plus the ones on the allow-list. Add one, or take one off |
 | `axle_read_only_mode_allow_request` | filter | `( bool $allow, string $where, string $source )`. Let one wp-admin or front-end request through, such as a single sign-on callback. `$allow` is already true when the allow-list lets the request through, so code can return `false` to stop it |
 | `axle_read_only_mode_allow_rest_request` | filter | `( bool $allow, WP_REST_Request $request )`. Let one REST request through. Like the one above, it runs after the allow-list |
-| `axle_read_only_mode_read_only_routes` | filter | `( string[] $routes )`. REST route prefixes that only read even when called with POST. Default `/wp/v2/block-renderer/` |
+| `axle_read_only_mode_read_only_routes` | filter | `( string[] $routes )`. REST route prefixes that only read even when called with POST. Default `/wp/v2/block-renderer/` and `/facetwp/v1/refresh`. Not logged |
+| `axle_read_only_mode_read_only_wc_ajax` | filter | `( string[] $endpoints )`. WooCommerce `?wc-ajax=` endpoints sent as POST that only read. Default `get_refreshed_fragments` (the mini cart) and `get_variation`. Not logged |
+| `axle_read_only_mode_read_only_request` | filter | `( bool $read_only, string $uri )`. Whether a front-end POST only reads, such as a filter or live search that posts to the page. Return `true` to let it through without logging it |
 | `axle_read_only_mode_writing_screens` | filter | `( string[] $screens )`. Admin screens blocked even when only opened. Default `post-new.php` and `upgrade.php` |
 | `axle_read_only_mode_list_view` | filter | `( bool $view, string $pagenow )`. Whether a GET request carrying a nonce only asks a list for another view, so a freeze lets it through without logging it. Default true for a list table's own search, filter, sort or page form (`_wpnonce` with `_wp_http_referer`, the bulk action menus left at "Bulk actions", no button that acts). The Media list's Attach dialog adds `_ajax_nonce` with `ps` and `affected`, which counts as part of that form. Return `false` to refuse one, or `true` for your plugin's own read-only GET form |
 | `axle_read_only_mode_list_action_fields` | filter | `( string[] $fields )`. Fields that make a list table's GET form change something, so a freeze refuses it. Default `delete_all`, `delete_all2` (Empty Trash, Empty Spam), `changeit`, `changeit2` (Change role), `found_post_id`, `parent_post_id` (attach and detach media) and `bulk_edit`. Add your list's own buttons that act |
 | `axle_read_only_mode_logged_visitors` | filter | `( int $limit )`. Anonymous blocked attempts logged per freeze. Default 10, `0` for none. Requests let through have their own limit |
-| `axle_read_only_mode_log_size` | filter | `( int $size )`. Entries the log keeps, blocked and allowed. Default 100 |
+| `axle_read_only_mode_log_size` | filter | `( int $size )`. Entries the log keeps, blocked and allowed. Default 100. The counts are not capped |
+| `axle_read_only_mode_tally_flush_seconds` | filter | `( int $seconds )`. With a persistent object cache, how often the counts move from the cache to the database. Default 60. Without one, every request adds to the count in the database at once |
+| `axle_read_only_mode_kept_edits_days` | filter | `( int $days )`. How long edits kept in the browser during a freeze are offered back. Default 7. Older copies are dropped without asking |
 | `axle_read_only_mode_history_size` | filter | `( int $size )`. Past freezes the history keeps. Default 10 |
 | `axle_read_only_mode_capability` | filter | `( string $capability )`. Who may freeze and unfreeze. Default `manage_options` |
 | `axle_read_only_mode_logged_allowed` | filter | `( int $limit )`. Requests let through that the log keeps per freeze. Default 25, `0` for none |
@@ -171,8 +175,8 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_network_capability` | filter | `( string $capability )`. Who may freeze and unfreeze the network. Default `manage_network_options` |
 | `axle_read_only_mode_network_log_sites` | filter | `( int $limit )`. Sites the network log reads, most recently active first. Default 100 |
 | `axle_read_only_mode_network_site_picker_limit` | filter | `( int $limit )`. Sites the "chosen sites" list shows. Default 200 |
-| `axle_read_only_mode_started` | action | `( array $state )`. A freeze started or was scheduled. `$state['area']` is its scope: `all`, `content` or `code` |
-| `axle_read_only_mode_ended` | action | `( array $state, string $ended_by )`. A freeze ended: `user`, `cli`, `expired`, `green` (the smoke test passed) or `green_timeout` (the hard limit came first). Freezes an ability ended in earlier versions say `ability` |
+| `axle_read_only_mode_started` | action | `( array $state )`. A freeze started, was scheduled, or carries on a running one with new settings. `$state['area']` is its scope: `all`, `content` or `code`. With `$state['announce']` set it starts later or was started by a plan, and `axle_read_only_mode_scheduled_started` fires when it begins |
+| `axle_read_only_mode_ended` | action | `( array $state, string $ended_by )`. A freeze ended: `user`, `cli`, `expired`, `green` (the smoke test passed), `green_timeout` (the hard limit came first) or `replaced` (a freeze set for later through the PHP API took its place). Freezes an ability ended in earlier versions say `ability` |
 | `axle_read_only_mode_green_available` | filter | `( bool $available )`. Whether a freeze can wait for the smoke test. Default: something listens to `axle_smoke_test_run_now`, which Axle Smoke Test does while it is active |
 | `axle_read_only_mode_green_max_minutes` | filter | `( int $minutes )`. The longest a freeze waits for a green smoke test. Default 120, clamped 5 to 1440 |
 | `axle_read_only_mode_green_verdicts` | filter | `( string[] $verdicts )`. The verdicts that end the freeze. Default `green`. Add `amber` to accept runs with warnings |
@@ -185,13 +189,13 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_extended` | action | `( array $state, int $minutes )`. A freeze got longer |
 | `axle_read_only_mode_blocked` | action | `( string $where, string $source, int $user_id, string $area )`. Every blocked request, including the ones the log leaves out. `$area` is `content` or `code`. For an outside log or an alert channel |
 | `axle_read_only_mode_checked` | action | `( array $result )`. The Before you freeze checks ran, from the screen or WP-CLI. `$result` has `items`, `editing`, `attention` and `context` |
-| `axle_read_only_mode_scheduled_started` | action | `( array $state )`. A freeze that was set for later has started. Fires on the first request after its start time |
+| `axle_read_only_mode_scheduled_started` | action | `( array $state )`. A freeze that was set for later, with "At" or on the Planned tab, has started. Fires on the first request after its start time, after the check before freezing ran again |
 | `axle_read_only_mode_allowed` | action | `( string $where, string $source, int $user_id, string $via, string $area )`. Every request the allow-list (`settings`) or a filter (`code`) let through a freeze, including the ones the log leaves out |
 | `axle_read_only_mode_allow_list_saved` | action | `( array $allow, bool $network )`. The allow-list was saved, from the screen, WP-CLI or a suggestion button |
 | `axle_read_only_mode_notify_settings_saved` | action | `( array $notify, bool $network )`. The email settings were saved |
 | `axle_read_only_mode_notified` | action | `( string $event, string[] $recipients, string $subject, bool $sent, array $freeze, bool $network )`. An email was handed to `wp_mail()` |
-| `axle_read_only_mode_network_started` | action | `( array $state )`. A network freeze started or was scheduled |
-| `axle_read_only_mode_network_scheduled_started` | action | `( array $state )`. A network freeze that was set for later has started |
+| `axle_read_only_mode_network_started` | action | `( array $state )`. A network freeze started, was scheduled, or carries on the running one |
+| `axle_read_only_mode_network_scheduled_started` | action | `( array $state )`. A network freeze that was set for later, or started by a plan, has started |
 | `axle_read_only_mode_network_extended` | action | `( array $state, int $minutes )`. A network freeze got longer |
 | `axle_read_only_mode_network_ended` | action | `( array $state, string $ended_by )`. A network freeze ended |
 
@@ -247,11 +251,11 @@ The settings run first and the existing filters run after them, so code can stil
 
 | Event | Sent when |
 | --- | --- |
-| `started` | A freeze starts right away |
+| `started` | A freeze starts: right away, or a scheduled or planned one at its start |
 | `ended` | Someone ends a freeze, from the screen, the admin bar or WP-CLI |
 | `expired` | A freeze reaches its end time and ends by itself |
 | `extended` | A freeze is made longer |
-| `scheduled_start` | A freeze that was set for later starts |
+| `scheduled_start` | A freeze set with "At" or on the Planned tab starts. With either this box or `started` ticked it sends one email, so you can tick only this one to hear about the freezes nobody is watching |
 
 The email is plain text, sent with `wp_mail()`. It says who, why and until when. For `ended` and `expired` it says how many attempts were blocked and links to the list. The same event sends at most one email per minute, so a script that freezes and unfreezes in a loop cannot flood an inbox. A freeze ends and a scheduled one starts on the first request after the time, so a quiet site can be a little late.
 
@@ -262,7 +266,8 @@ A network freeze emails the network admin (or the recipients on the network's Se
 Plan a freeze on **Tools > Read-Only Mode > Planned**, or with `wp axle-read-only-mode plan`. A plan has a start, a length, a scope, a reason and a heads-up. It runs once, or every week on the days you tick, at the time of day of its start.
 
 - **It starts by itself.** WP-Cron is not used. Every request reads the (autoloaded) list of plans and starts the first one whose time has passed, so a plan starts on the first request after its time. The end works the same way. A plan whose whole window went by before any request, or that comes due while another freeze is running, is skipped and fires `axle_read_only_mode_plan_skipped`.
-- **The check runs again at the start.** The "Before you freeze" check runs when the plan starts, and what it finds (people with a post open, posts due, orders waiting) goes into the start email, if emails are on for starts.
+- **The check runs again at the start.** The "Before you freeze" check runs when the plan starts, and what it finds (people with a post open, posts due, orders waiting) goes into the start email, if emails are on for starts. A freeze set with "At" on the Freeze tab starts the same way: the same check, the same email, and no countdown for people it leaves exempt.
+- **Changing a plan keeps what you leave alone.** The form changes what it shows, and keeps the visitor message and anyone else who is exempt ("Also exempt: Priya"). `wp axle-read-only-mode plan --id=<id>` changes only the options you give.
 - **The heads-up.** From 15 minutes before (the lead on the plan, or `axle_read_only_mode_heads_up_minutes`), everyone who can write content sees "The site goes read-only in 12 minutes. Save your work." in the toolbar on every admin screen, and in the block editor as an editor notice. A plan for settings and code tells people who can change settings. The countdown updates through the Heartbeat, so a cancelled or moved plan changes it within a minute, and screen readers hear it once through `wp.a11y.speak`. A freeze scheduled from the freeze form gets the same countdown.
 - **The email.** Tick "Also email people who have a post open" and each of them gets one email when the heads-up starts.
 - **Multisite.** Network Admin has its own Planned tab. A network plan can cover every site or chosen sites (set the sites with WP-CLI `--sites`).
@@ -270,10 +275,11 @@ Plan a freeze on **Tools > Read-Only Mode > Planned**, or with `wp axle-read-onl
 
 ## While you write
 
-If a freeze that covers content starts while you have the block editor open, saving is locked and one notice says when it ends. Your changes stay in the editor and a copy waits in the browser (local storage, key `axle-read-only-mode:post:<id>`). When the freeze ends:
+If a freeze that covers content starts while you have the block editor open, saving is locked and one notice says when it ends. Your changes stay in the editor and a copy waits in the browser (local storage, key `axle-read-only-mode:<site ID>:<user ID>:post:<id>`, so sites of a network and people sharing a browser never see each other's copies). When the freeze ends:
 
-- If the post has not changed on the server, your changes are saved for you, and a notice says so. This also works after a reload during the freeze.
+- If the post has not changed on the server, your changes are saved for you, and a notice says so.
 - If someone changed it meanwhile, both versions are offered: **Save my version** or **Use the saved version**. Nothing is overwritten without a choice.
+- If you closed the tab or reloaded, the copy is offered when you open the post again, and goes into the editor only when you choose **Save my version**. Copies older than 7 days (`axle_read_only_mode_kept_edits_days`) are dropped.
 - In the classic editor, Update does nothing while the freeze runs, the form keeps what you typed, and a notice says so. Quick edit and other screens show the freeze message and a Back link.
 
 ## Site Health
@@ -314,9 +320,9 @@ During a freeze, **every ability that is not read-only is refused**, from any pl
 
 ```sh
 wp axle-read-only-mode check [--minutes=<n>] [--start=<datetime>] [--scope=<all|content|code>] [--no-cron] [--no-visitors] [--format=table|json]
-wp axle-read-only-mode on [--minutes=<n>] [--reason=<text>] [--visitor-message=<text>] [--scope=<all|content|code>] [--until-green] [--no-visitors] [--no-cron] [--network] [--sites=<ids>]
+wp axle-read-only-mode on [--minutes=<n>] [--reason=<text>] [--visitor-message=<text>] [--scope=<all|content|code>] [--until-green] [--no-visitors] [--no-cron] [--network] [--sites=<ids>] [--replace]
 wp axle-read-only-mode off [--network]
-wp axle-read-only-mode plan --start=<datetime> [--minutes=<n>] [--reason=<text>] [--scope=<all|content|code>] [--days=<sun,mon,...>] [--lead=<minutes>] [--email-editors] [--no-visitors] [--no-cron] [--id=<id>] [--network] [--sites=<ids>]
+wp axle-read-only-mode plan [--start=<datetime>] [--minutes=<n>] [--reason=<text>] [--scope=<all|content|code>] [--days=<sun,mon,...|none>] [--lead=<minutes>] [--[no-]email-editors] [--no-visitors] [--no-cron] [--id=<id>] [--network] [--sites=<ids>]
 wp axle-read-only-mode plans [--network] [--format=table|csv|json|yaml]
 wp axle-read-only-mode cancel <id> [--network]
 wp axle-read-only-mode extend <minutes> [--network]
@@ -332,9 +338,11 @@ wp axle-read-only-mode health [--format=table|json]
 
 `--minutes=0` freezes until `wp axle-read-only-mode off`. The default is 60.
 
+`on` stops with an error and changes nothing when a freeze is already running or scheduled, so a deploy script that runs it twice cannot undo the first one. `--replace` goes ahead: a running freeze carries on with the new settings from now, keeping its start time and its list of what was blocked, and a scheduled one is replaced.
+
 `check` shows what a freeze would interrupt and always exits 0, so a script can read it and decide. `--scope=content` freezes only content, `--scope=code` only settings and code; the default is `all`.
 
-`plan` sets a freeze for later: `--start` is in the site time zone, such as `"2026-11-20 02:00"`. `--days=mon,thu` repeats it every week at that time of day. `plans` lists them and `cancel` removes one. `--id` changes an existing plan.
+`plan` sets a freeze for later: `--start` is in the site time zone, such as `"2026-11-20 02:00"`. `--days=mon,thu` repeats it every week at that time of day. `plans` lists them and `cancel` removes one. `--id` changes an existing plan: only the options you give change, and `--days=none` makes a weekly plan a one-off.
 
 `health` prints the Site Health result and exits with status 2 when it is critical, so a monitor can alert on it.
 
@@ -365,20 +373,21 @@ $freezer->unfreeze();
 | Option | Contents |
 | --- | --- |
 | `axle_read_only_mode_state` | The current or scheduled freeze, with its scope in `area` (`all`, `content` or `code`; missing means `all`) |
-| `axle_read_only_mode_log` | Blocked attempts, and the first few requests the allow-list let through, during the current or last freeze (up to 100): time, user ID, the address without its query string, where it came from, whether it was allowed, and `area` (what it would have changed: `content` or `code`) |
+| `axle_read_only_mode_log` | Blocked attempts, and the first few requests the allow-list let through, during the current or last freeze (up to 100): time, user ID, the address without its query string, where it came from, whether it was allowed, and `area` (what it would have changed: `content` or `code`). Emptied when the next freeze starts, not when one is scheduled |
+| `axle_read_only_mode_tally_since`, `axle_read_only_mode_tally_blocked`, `axle_read_only_mode_tally_allowed` | How many requests the current or last freeze blocked and let through, all of them, and which freeze the numbers belong to (`0` for the site's own, or the start of a network freeze) |
 | `axle_read_only_mode_history` | The last ten freezes, with the ID of the user who started each one and each one's `scope` |
 | `axle_read_only_mode_settings` | The allow-list and the email settings |
 | `axle_read_only_mode_plans` | The planned freezes: next start, length, scope, repeat days, lead, who planned it. Small, and loaded with every request so a plan starts on time |
 | `axle_read_only_mode_plan_run_<id>_<start>`, `axle_read_only_mode_plan_mail_<id>_<start>` | Mark a plan occurrence as started, or its heads-up email as sent, so busy sites do each once |
 | `axle_read_only_mode_start_findings` | What the check before freezing found when the last planned freeze started, for the start email |
 | `axle_read_only_mode_dismissed_start` (user meta) | Set when someone dismisses the "Get started" card |
-| `axle-read-only-mode:post:<id>` (browser local storage) | Your unsaved changes in the block editor, kept while the site is read-only. Removed when they are saved |
+| `axle-read-only-mode:<site ID>:<user ID>:post:<id>` (browser local storage) | Your unsaved changes in the block editor, kept while the site is read-only. Removed when they are saved, when you choose the saved version, or after 7 days |
 | `axle_read_only_mode_expired_<start>`, `axle_read_only_mode_started_<start>` | Mark a freeze as expired, or a scheduled one as started, so busy sites record each once |
 | `axle_read_only_mode_mail_<event>` (transient) | One minute, so an event sends at most one email a minute |
 
 On a multisite network the network keeps its own, as network (site) options: `axle_read_only_mode_network_state`, `axle_read_only_mode_network_history`, `axle_read_only_mode_network_settings`, `axle_read_only_mode_network_plans`, and the same markers with `network_` in the name.
 
-Every logged-in attempt is logged. Anonymous attempts stop being written after the first 10 per freeze, so bots posting forms cannot turn every blocked request into a database write. Uninstalling removes all of it on every site of a multisite network, and the network options.
+Every logged-in attempt is logged. Anonymous attempts stop being written after the first 10 per freeze, so bots posting forms cannot fill the list. **Attempts blocked** (the stat card, the history, the end email and `status`) counts every one of them all the same: one number per freeze, added to in a single query, or kept in a persistent object cache and written at most once a minute. **Requests allowed through** counts the same way. Uninstalling removes all of it on every site of a multisite network, and the network options.
 
 ## Privacy
 

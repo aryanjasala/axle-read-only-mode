@@ -178,7 +178,7 @@ final class PlansView {
 				<tr>
 					<th scope="row"><label for="axle-rom-plan-start"><?php esc_html_e( 'Starts at', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<input type="datetime-local" id="axle-rom-plan-start" name="start" value="<?php echo esc_attr( $start ); ?>" required>
+						<input type="datetime-local" id="axle-rom-plan-start" name="start" value="<?php echo esc_attr( $start ); ?>" min="<?php echo esc_attr( wp_date( 'Y-m-d\TH:i' ) ); ?>" required>
 						<p class="description">
 							<?php
 							/* translators: %s: site time zone. */
@@ -253,7 +253,18 @@ final class PlansView {
 				</tr>
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Exempt', 'axle-read-only-mode' ); ?></th>
-					<td><label><input type="checkbox" name="exempt_me" value="1" <?php checked( in_array( get_current_user_id(), (array) ( $plan['exempt'] ?? array() ), true ) ); ?>> <?php esc_html_e( 'Let me keep editing', 'axle-read-only-mode' ); ?></label></td>
+					<td>
+						<label><input type="checkbox" name="exempt_me" value="1" <?php checked( in_array( get_current_user_id(), (array) ( $plan['exempt'] ?? array() ), true ) ); ?>> <?php esc_html_e( 'Let me keep editing', 'axle-read-only-mode' ); ?></label>
+						<?php $others = $plan ? array_filter( array_map( 'get_userdata', self::others( $plan ) ) ) : array(); ?>
+						<?php if ( $others ) : ?>
+							<p class="description">
+								<?php
+								/* translators: %s: names of the other people who keep editing during this freeze. */
+								echo esc_html( sprintf( __( 'Also exempt: %s. Saving keeps them exempt.', 'axle-read-only-mode' ), implode( ', ', wp_list_pluck( $others, 'display_name' ) ) ) );
+								?>
+							</p>
+						<?php endif; ?>
+					</td>
 				</tr>
 				<?php
 				if ( $extra_rows ) {
@@ -269,6 +280,16 @@ final class PlansView {
 			</p>
 		</form>
 		<?php
+	}
+
+	/**
+	 * Who else a plan lets keep editing: everyone exempt except the current user.
+	 *
+	 * @param array $plan Plan.
+	 * @return int[] User IDs.
+	 */
+	private static function others( array $plan ): array {
+		return array_values( array_diff( array_map( 'intval', (array) ( $plan['exempt'] ?? array() ) ), array( get_current_user_id() ) ) );
 	}
 
 	/**
@@ -306,6 +327,14 @@ final class PlansView {
 			);
 		}
 
+		// The form only says whether you keep editing. Exemptions other people set on the plan stay.
+		$exempt = ! empty( $_POST['exempt_me'] ) ? array( get_current_user_id() ) : array();
+		$saved  = '' !== $id ? $planner->get( $id ) : null;
+		if ( $saved ) {
+			$exempt = array_merge( self::others( $saved ), $exempt );
+		}
+
+		// The visitor message is not on this form, so a change keeps the one the plan has.
 		$result = $planner->save(
 			array(
 				'start'    => isset( $_POST['start'] ) ? ToolsPage::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : 0,
@@ -317,7 +346,7 @@ final class PlansView {
 				'days'     => isset( $_POST['days'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['days'] ) ) : array(),
 				'lead'     => isset( $_POST['lead'] ) ? absint( $_POST['lead'] ) : 0,
 				'email'    => ! empty( $_POST['email'] ),
-				'exempt'   => ! empty( $_POST['exempt_me'] ) ? array( get_current_user_id() ) : array(),
+				'exempt'   => $exempt,
 				'scope'    => $scope,
 				'sites'    => $sites,
 			),

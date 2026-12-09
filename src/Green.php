@@ -172,7 +172,9 @@ final class Green implements Service {
 	 */
 	public function on_started( $freeze ): void {
 		$freeze = (array) $freeze;
-		if ( empty( $freeze['until_green'] ) || (int) ( $freeze['start'] ?? 0 ) > time() ) {
+
+		// A freeze set for later, or started by a plan, asks when it is announced at its start.
+		if ( empty( $freeze['until_green'] ) || ! empty( $freeze['announce'] ) || (int) ( $freeze['start'] ?? 0 ) > time() ) {
 			return;
 		}
 

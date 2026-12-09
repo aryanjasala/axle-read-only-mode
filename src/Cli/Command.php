@@ -182,6 +182,9 @@ final class Command {
 	 * [--sites=<ids>]
 	 * : With --network, freeze only these sites. Comma-separated site IDs. Default: every site.
 	 *
+	 * [--replace]
+	 * : Go ahead when a freeze is already running or scheduled. A running freeze carries on with these settings from now: it keeps its start time and its list of what was blocked. A scheduled one is replaced. Without it, the command stops with an error and changes nothing, so running it twice cannot undo the first freeze.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp axle-read-only-mode on --minutes=30 --reason="Moving servers"
@@ -191,13 +194,16 @@ final class Command {
 	 *     wp axle-read-only-mode on --url=shop.example.com --minutes=30
 	 *     wp axle-read-only-mode on --network --minutes=30
 	 *     wp axle-read-only-mode on --network --sites=2,5 --minutes=30
+	 *     wp axle-read-only-mode on --minutes=60 --replace
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Named arguments.
 	 */
 	public function on( array $args, array $assoc_args ): void {
 		$network = $this->network_target( $assoc_args );
-		$freeze  = array(
+		$this->refuse_to_replace( $network ? $network->state : $this->state, (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'replace', false ) );
+
+		$freeze = array(
 			'minutes'         => isset( $assoc_args['minutes'] ) ? (int) $assoc_args['minutes'] : Freezer::default_duration(),
 			'reason'          => (string) ( $assoc_args['reason'] ?? '' ),
 			'visitor_message' => (string) ( $assoc_args['visitor-message'] ?? '' ),
@@ -243,6 +249,44 @@ final class Command {
 
 		$network->freezer->freeze( $freeze );
 		\WP_CLI::success( $this->network_summary( $network ) );
+	}
+
+	/**
+	 * Stops `on` when a freeze is already running or scheduled, unless --replace is given.
+	 *
+	 * @param State $state   The freeze `on` would change: the site's or the network's.
+	 * @param bool  $replace Whether --replace was given.
+	 */
+	private function refuse_to_replace( State $state, bool $replace ): void {
+		if ( $replace ) {
+			return;
+		}
+
+		$what = $state->is_network() ? 'The network' : 'The site';
+		$flag = $state->is_network() ? ' --network' : '';
+
+		if ( $state->is_running() ) {
+			$end = (int) $state->own_value( 'end' );
+			\WP_CLI::error(
+				sprintf(
+					'%s is already frozen (since %s%s). Nothing changed. Add time with `wp axle-read-only-mode extend <minutes>%s`, or give --replace to carry the freeze on with new settings.',
+					$what,
+					wp_date( 'Y-m-d H:i', (int) $state->own_value( 'start' ) ),
+					$end ? ', until ' . wp_date( 'Y-m-d H:i', $end ) : '',
+					$flag
+				)
+			);
+		}
+
+		if ( $state->is_scheduled() ) {
+			\WP_CLI::error(
+				sprintf(
+					'A freeze of %s is scheduled for %s. Nothing changed. Give --replace to start this one instead.',
+					strtolower( $what ),
+					wp_date( 'Y-m-d H:i', (int) $state->own_value( 'start' ) )
+				)
+			);
+		}
 	}
 
 	/**
@@ -356,8 +400,8 @@ final class Command {
 	 *
 	 * ## OPTIONS
 	 *
-	 * --start=<datetime>
-	 * : When it starts, in the site time zone, such as "2026-11-20 02:00". Must be in the future. For a repeating plan this sets the time of day.
+	 * [--start=<datetime>]
+	 * : When it starts, in the site time zone, such as "2026-11-20 02:00". Must be in the future. For a repeating plan this sets the time of day. Needed for a new plan.
 	 *
 	 * [--minutes=<minutes>]
 	 * : Length in minutes. 0 means until someone unfreezes. Default 60, or the axle_read_only_mode_default_duration filter.
@@ -369,13 +413,13 @@ final class Command {
 	 * : all, content or code. Default all.
 	 *
 	 * [--days=<days>]
-	 * : Repeat every week on these days, comma-separated: sun,mon,tue,wed,thu,fri,sat. Default: freeze once.
+	 * : Repeat every week on these days, comma-separated: sun,mon,tue,wed,thu,fri,sat. Default: freeze once. With --id, `none` makes a weekly plan a one-off.
 	 *
 	 * [--lead=<minutes>]
 	 * : Minutes of heads-up before it starts. Default 15, or the axle_read_only_mode_heads_up_minutes filter.
 	 *
-	 * [--email-editors]
-	 * : Email people who have a post open when the heads-up starts.
+	 * [--[no-]email-editors]
+	 * : Email people who have a post open when the heads-up starts. Off by default.
 	 *
 	 * [--[no-]visitors]
 	 * : Pause visitor submissions. On by default.
@@ -384,7 +428,7 @@ final class Command {
 	 * : Pause scheduled tasks. On by default.
 	 *
 	 * [--id=<id>]
-	 * : Change this plan instead of adding one.
+	 * : Change this plan instead of adding one. Only the options you give change. The rest, including who is exempt and the visitor message, stay as they are.
 	 *
 	 * [--network]
 	 * : Plan a freeze of the whole network (every site).
@@ -396,35 +440,59 @@ final class Command {
 	 *
 	 *     wp axle-read-only-mode plan --start="2026-11-20 02:00" --minutes=45 --reason="Release night"
 	 *     wp axle-read-only-mode plan --start="2026-11-22 02:00" --days=sun --minutes=60 --scope=content
+	 *     wp axle-read-only-mode plan --id=k3jx9aqz --reason="Release night, part two"
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Named arguments.
 	 */
 	public function plan( array $args, array $assoc_args ): void {
 		$planner = $this->planner_for( $assoc_args );
-		$start   = \AryanX\Axle\ReadOnlyMode\Admin\ToolsPage::parse_start( (string) ( $assoc_args['start'] ?? '' ) );
-		$days    = array();
 		$names   = array( 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat' );
 
-		foreach ( array_filter( array_map( 'trim', explode( ',', strtolower( (string) ( $assoc_args['days'] ?? '' ) ) ) ) ) as $name ) {
-			$day = array_search( substr( $name, 0, 3 ), $names, true );
-			if ( false === $day ) {
-				\WP_CLI::error( sprintf( 'Unknown day "%s". Use sun, mon, tue, wed, thu, fri or sat.', $name ) );
+		// Only what is given goes in, so a change keeps every other value of the plan, and a new plan gets the defaults.
+		$input = array();
+		if ( isset( $assoc_args['start'] ) ) {
+			$input['start'] = \AryanX\Axle\ReadOnlyMode\Admin\ToolsPage::parse_start( (string) $assoc_args['start'] );
+		}
+		if ( isset( $assoc_args['minutes'] ) ) {
+			$input['minutes'] = (int) $assoc_args['minutes'];
+		}
+		if ( isset( $assoc_args['reason'] ) ) {
+			$input['reason'] = (string) $assoc_args['reason'];
+		}
+		if ( isset( $assoc_args['lead'] ) ) {
+			$input['lead'] = (int) $assoc_args['lead'];
+		}
+		$flags = array(
+			'email'    => 'email-editors',
+			'visitors' => 'visitors',
+			'cron'     => 'cron',
+		);
+		foreach ( $flags as $key => $flag ) {
+			if ( isset( $assoc_args[ $flag ] ) ) {
+				$input[ $key ] = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, $flag, false );
 			}
-			$days[] = (int) $day;
 		}
 
-		$input = array(
-			'start'    => $start,
-			'minutes'  => isset( $assoc_args['minutes'] ) ? (int) $assoc_args['minutes'] : Freezer::default_duration(),
-			'reason'   => (string) ( $assoc_args['reason'] ?? '' ),
-			'area'     => $this->scope_arg( $assoc_args ),
-			'days'     => $days,
-			'lead'     => (int) ( $assoc_args['lead'] ?? 0 ),
-			'email'    => \WP_CLI\Utils\get_flag_value( $assoc_args, 'email-editors', false ),
-			'visitors' => \WP_CLI\Utils\get_flag_value( $assoc_args, 'visitors', true ),
-			'cron'     => \WP_CLI\Utils\get_flag_value( $assoc_args, 'cron', true ),
-		);
+		if ( isset( $assoc_args['scope'] ) ) {
+			$input['area'] = $this->scope_arg( $assoc_args );
+		}
+
+		if ( isset( $assoc_args['days'] ) ) {
+			$input['days'] = array();
+			$list          = strtolower( (string) $assoc_args['days'] );
+			foreach ( 'none' === $list ? array() : array_filter( array_map( 'trim', explode( ',', $list ) ) ) as $name ) {
+				$day = array_search( substr( $name, 0, 3 ), $names, true );
+				if ( false === $day ) {
+					\WP_CLI::error( sprintf( 'Unknown day "%s". Use sun, mon, tue, wed, thu, fri or sat, or none.', $name ) );
+				}
+				$input['days'][] = (int) $day;
+			}
+		}
+
+		if ( ! isset( $assoc_args['id'] ) && ! isset( $assoc_args['start'] ) ) {
+			\WP_CLI::error( 'Give --start to plan a freeze, or --id to change a planned one.' );
+		}
 
 		if ( isset( $assoc_args['sites'] ) ) {
 			if ( ! $planner->is_network() ) {

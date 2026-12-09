@@ -120,7 +120,7 @@ final class FreezeTest extends TestCase {
 		$this->assertFalse( ( new State() )->can_bypass() );
 	}
 
-	public function test_freezing_sets_the_window_and_clears_the_old_blocked_log(): void {
+	public function test_scheduling_a_freeze_sets_the_window_and_keeps_the_last_blocked_list(): void {
 		$this->options[ BlockedLog::OPTION ] = array( array( 'time' => 1 ) );
 		$start                               = time() + 60;
 
@@ -137,7 +137,105 @@ final class FreezeTest extends TestCase {
 		$this->assertSame( $start + 1800, $state['end'] );
 		$this->assertSame( 'DB swap', $state['reason'] );
 		$this->assertSame( 5, $state['by'] );
+		$this->assertCount( 1, $this->options[ BlockedLog::OPTION ], 'The list of what to redo stays until the next freeze starts.' );
+	}
+
+	public function test_a_freeze_that_starts_now_empties_the_last_list(): void {
+		$this->options[ BlockedLog::OPTION ] = array( array( 'time' => 1 ) );
+
+		$this->freezer()->freeze( array( 'minutes' => 30 ) );
+
 		$this->assertArrayNotHasKey( BlockedLog::OPTION, $this->options );
+	}
+
+	public function test_a_scheduled_freeze_empties_the_last_list_when_it_starts(): void {
+		Filters\expectApplied( 'axle_read_only_mode_checks' )->andReturn( array() );
+		$this->options[ BlockedLog::OPTION ] = array( array( 'time' => 1 ) );
+		$freezer                             = $this->freezer();
+		$freezer->freeze(
+			array(
+				'start'   => time() + 3600,
+				'minutes' => 30,
+			)
+		);
+		$this->assertArrayHasKey( BlockedLog::OPTION, $this->options );
+
+		// The hour passes.
+		$this->options[ State::OPTION ]['start'] = time() - 5;
+		$this->options[ State::OPTION ]['end']   = time() + 1800;
+		$freezer->announce_scheduled_start();
+
+		$this->assertArrayNotHasKey( BlockedLog::OPTION, $this->options );
+	}
+
+	public function test_freezing_again_while_frozen_carries_the_running_freeze_on(): void {
+		$started = time() - 600;
+		$this->store(
+			array(
+				'start'  => $started,
+				'end'    => time() + 600,
+				'reason' => 'First run',
+				'by'     => 9,
+			)
+		);
+		$log = new BlockedLog( new History() );
+		$log->add( 'POST /checkout/', 'front-end' );
+
+		// A deploy script runs `on` a second time.
+		$this->freezer()->freeze(
+			array(
+				'minutes' => 60,
+				'reason'  => 'Second run',
+			)
+		);
+
+		$state = $this->options[ State::OPTION ];
+		$this->assertSame( $started, $state['start'], 'The site never unfroze, so the freeze keeps its start.' );
+		$this->assertEqualsWithDelta( time() + 3600, $state['end'], 2, 'The new length counts from now.' );
+		$this->assertSame( 'Second run', $state['reason'] );
+		$this->assertSame( 9, $state['by'] );
+		$this->assertSame( 1, $log->count(), 'The list of what to redo is kept.' );
+		$this->assertArrayNotHasKey( History::OPTION, $this->options, 'One freeze, written to the history when it ends.' );
+
+		( new Freezer( new State(), $log, new History() ) )->unfreeze( 'cli' );
+		$this->assertSame( $started, $this->options[ History::OPTION ][0]['start'] );
+		$this->assertSame( 1, $this->options[ History::OPTION ][0]['blocked'] );
+	}
+
+	public function test_setting_a_freeze_for_later_while_one_runs_records_the_running_one_first(): void {
+		$this->store(
+			array(
+				'start'  => time() - 600,
+				'end'    => time() + 600,
+				'reason' => 'Running',
+			)
+		);
+
+		$this->freezer()->freeze(
+			array(
+				'start'   => time() + 3600,
+				'minutes' => 30,
+			)
+		);
+
+		$this->assertSame( 'replaced', $this->options[ History::OPTION ][0]['ended_by'] );
+		$this->assertSame( 'Running', $this->options[ History::OPTION ][0]['reason'] );
+		$this->assertTrue( ( new State() )->is_scheduled() );
+	}
+
+	public function test_a_plan_starts_a_freeze_that_is_announced_by_the_person_who_planned_it(): void {
+		$this->freezer()->freeze(
+			array(
+				'start'     => time() - 2,
+				'minutes'   => 30,
+				'scheduled' => true,
+				'by'        => 12,
+			)
+		);
+
+		$state = $this->options[ State::OPTION ];
+		$this->assertTrue( $state['announce'], 'A planned freeze is announced like one set with "At".' );
+		$this->assertSame( 12, $state['by'] );
 	}
 
 	public function test_extending_adds_time_but_never_to_a_freeze_without_an_end(): void {

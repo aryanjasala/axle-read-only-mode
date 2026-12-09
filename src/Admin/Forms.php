@@ -76,7 +76,7 @@ final class Forms {
 							<label><input type="radio" name="when" value="now" checked> <?php esc_html_e( 'Now', 'axle-read-only-mode' ); ?></label><br>
 							<label><input type="radio" name="when" value="later"> <?php esc_html_e( 'At', 'axle-read-only-mode' ); ?></label>
 							<label class="screen-reader-text" for="axle-rom-start"><?php esc_html_e( 'Start time', 'axle-read-only-mode' ); ?></label>
-							<input type="datetime-local" id="axle-rom-start" name="start">
+							<input type="datetime-local" id="axle-rom-start" name="start" min="<?php echo esc_attr( wp_date( 'Y-m-d\TH:i' ) ); ?>">
 							<p class="description">
 								<?php
 								/* translators: %s: site time zone. */

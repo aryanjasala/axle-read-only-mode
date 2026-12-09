@@ -7,7 +7,7 @@ const FIXTURE = 'aro-e2e-allow.php';
 const settings = () => JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_settings" ) );' ) );
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_deny', 'aro_e2e_suggest', 'aro_e2e_code_allow' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_deny', 'aro_e2e_suggest', 'aro_e2e_code_allow' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {

@@ -18,9 +18,10 @@ defined( 'ABSPATH' ) || exit;
 final class RestGuard implements Service {
 
 	/**
-	 * REST routes that use POST without saving anything.
+	 * REST routes that use POST without saving anything: block previews, and
+	 * FacetWP's product and post filters, which post on every click.
 	 */
-	private const READ_ONLY_ROUTES = array( '/wp/v2/block-renderer/' );
+	private const READ_ONLY_ROUTES = array( '/wp/v2/block-renderer/', '/facetwp/v1/refresh' );
 
 	/**
 	 * Stops requests.
@@ -67,7 +68,7 @@ final class RestGuard implements Service {
 		/**
 		 * Filters the REST routes that only read, even when called with POST.
 		 *
-		 * @param string[] $routes Route prefixes. Default /wp/v2/block-renderer/.
+		 * @param string[] $routes Route prefixes. Default /wp/v2/block-renderer/ and /facetwp/v1/refresh.
 		 */
 		foreach ( (array) apply_filters( 'axle_read_only_mode_read_only_routes', self::READ_ONLY_ROUTES ) as $route ) {
 			if ( 0 === strpos( $request->get_route(), $route ) ) {

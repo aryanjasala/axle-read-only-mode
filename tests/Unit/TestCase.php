@@ -95,10 +95,74 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 				return true;
 			}
 		);
+
+		// No persistent object cache, so counts go straight to the options, through the database.
+		Functions\when( 'wp_using_ext_object_cache' )->justReturn( false );
+		Functions\when( 'wp_cache_delete' )->justReturn( true );
+		$GLOBALS['wpdb'] = $this->database();
 	}
 
 	protected function tearDown(): void {
+		unset( $GLOBALS['wpdb'] );
 		Monkey\tearDown();
 		parent::tearDown();
+	}
+
+	/**
+	 * A stand-in for $wpdb that runs the one query Tally sends, `option_value + n`, on the test's options.
+	 *
+	 * @return object
+	 */
+	protected function database() {
+		return new class(
+			function ( string $name, int $count ): int {
+				if ( ! array_key_exists( $name, $this->options ) ) {
+					return 0;
+				}
+				$this->options[ $name ] = (string) ( (int) $this->options[ $name ] + $count );
+				return 1;
+			}
+		) {
+			/**
+			 * Options table name.
+			 *
+			 * @var string
+			 */
+			public $options = 'wp_options';
+
+			/**
+			 * Post meta table name.
+			 *
+			 * @var string
+			 */
+			public $postmeta = 'wp_postmeta';
+
+			/**
+			 * Adds to an option.
+			 *
+			 * @var callable
+			 */
+			private $add;
+
+			public function __construct( callable $add ) {
+				$this->add = $add;
+			}
+
+			public function prepare( $query, ...$args ) {
+				return array( $query, $args );
+			}
+
+			public function get_results() {
+				return array();
+			}
+
+			public function query( $prepared ) {
+				if ( is_array( $prepared ) && false !== strpos( $prepared[0], 'option_value + %d' ) ) {
+					return ( $this->add )( (string) $prepared[1][1], (int) $prepared[1][0] );
+				}
+
+				return 0;
+			}
+		};
 	}
 }

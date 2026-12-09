@@ -110,8 +110,13 @@ final class EditorLock implements Service {
 	 */
 	private function script_data(): array {
 		$data = array(
-			'message' => $this->lock_message(),
-			'strings' => $this->strings(),
+			'message'   => $this->lock_message(),
+			'strings'   => $this->strings(),
+			// Kept edits are stored per site and per person: sites of a subdirectory network share one browser storage.
+			'site'      => get_current_blog_id(),
+			'user'      => get_current_user_id(),
+			'multisite' => is_multisite(),
+			'keepDays'  => self::keep_days(),
 		);
 
 		if ( $this->heads_up ) {
@@ -120,6 +125,23 @@ final class EditorLock implements Service {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Days a copy of edits kept in the browser stays before it is dropped.
+	 *
+	 * @return int
+	 */
+	public static function keep_days(): int {
+		/**
+		 * Filters how many days edits kept in the browser during a freeze are offered back.
+		 *
+		 * Older copies are dropped without asking, so a tab closed during a freeze
+		 * long ago cannot bring old words back into a post.
+		 *
+		 * @param int $days Default 7. At least 1.
+		 */
+		return max( 1, (int) apply_filters( 'axle_read_only_mode_kept_edits_days', 7 ) );
 	}
 
 	/**
@@ -135,6 +157,10 @@ final class EditorLock implements Service {
 			'saveNow'        => __( 'Save my changes now', 'axle-read-only-mode' ),
 			/* translators: 1: time the copy in this browser was made, 2: time the post was last saved on the server. */
 			'conflict'       => __( 'This post was changed by someone else while the site was read-only. Your version, kept in this browser at %1$s, is open in the editor. The saved version changed at %2$s. Choose which one to keep.', 'axle-read-only-mode' ),
+			/* translators: %s: time the copy in this browser was made. */
+			'earlier'        => __( 'Changes you made to this post while the site was read-only are kept in this browser, from %s. They are not in the editor yet. Choose which version to keep.', 'axle-read-only-mode' ),
+			/* translators: 1: time the copy in this browser was made, 2: time the post was last saved on the server. */
+			'earlierChanged' => __( 'Changes you made to this post while the site was read-only are kept in this browser, from %1$s. The post was saved again at %2$s. Your changes are not in the editor yet. Choose which version to keep.', 'axle-read-only-mode' ),
 			'keepMine'       => __( 'Save my version', 'axle-read-only-mode' ),
 			'useSaved'       => __( 'Use the saved version', 'axle-read-only-mode' ),
 			'classicKept'    => __( 'Your changes are still in this form. Save again when the freeze ends.', 'axle-read-only-mode' ),
@@ -145,7 +171,7 @@ final class EditorLock implements Service {
 		/**
 		 * Filters the words the editor shows while the site is read-only and when it is over.
 		 *
-		 * @param array<string, string> $strings Keys: kept, saved, failed, saveNow, conflict, keepMine, useSaved, classicKept, classicRefused, classicOver.
+		 * @param array<string, string> $strings Keys: kept, saved, failed, saveNow, conflict, earlier, earlierChanged, keepMine, useSaved, classicKept, classicRefused, classicOver.
 		 */
 		return (array) apply_filters( 'axle_read_only_mode_editor_strings', $strings );
 	}

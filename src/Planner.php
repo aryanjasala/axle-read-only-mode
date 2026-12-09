@@ -286,13 +286,20 @@ final class Planner implements Service {
 	/**
 	 * Adds a plan, or changes one.
 	 *
+	 * A change keeps every value it does not give, so changing the reason does
+	 * not drop the visitor message, the weekdays or who is exempt.
+	 *
 	 * @param array  $args See clean().
 	 * @param string $id   ID of the plan to change, empty to add one.
 	 * @return array|\WP_Error The saved plan.
 	 */
 	public function save( array $args, string $id = '' ) {
-		$plan  = $this->clean( $args );
 		$plans = $this->all();
+		if ( '' !== $id && isset( $plans[ $id ] ) ) {
+			$args = array_merge( array_diff_key( $plans[ $id ], array_flip( array( 'id', 'by', 'last' ) ) ), $args );
+		}
+
+		$plan = $this->clean( $args );
 
 		if ( $plan['start'] <= time() ) {
 			return new \WP_Error( 'axle_read_only_mode_plan_past', __( 'A planned freeze needs a start time in the future.', 'axle-read-only-mode' ) );
@@ -496,20 +503,7 @@ final class Planner implements Service {
 			return;
 		}
 
-		$context = array(
-			'start'    => $plan['start'],
-			'minutes'  => $plan['minutes'],
-			'scope'    => $plan['area'],
-			'cron'     => $plan['cron'],
-			'visitors' => $plan['visitors'],
-		);
-
-		// The check before freezing runs again now. Its findings go in the start email.
-		if ( ! $network ) {
-			$result = ( new Checks() )->run( $context );
-			update_option( self::FINDINGS, array( 'start' => $plan['start'], 'lines' => self::finding_lines( $result ) ), false ); // phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
-		}
-
+		// Started as a scheduled freeze: announced, checked again and emailed at its start, like one set with "At".
 		$this->freezer->freeze(
 			array(
 				'start'           => $plan['start'],
@@ -522,10 +516,11 @@ final class Planner implements Service {
 				'exempt'          => $plan['exempt'],
 				'scope'           => $plan['scope'],
 				'sites'           => $plan['sites'],
+				'scheduled'       => true,
+				// Whoever planned it started it, not the visitor whose request happened to notice.
+				'by'              => max( 0, (int) $plan['by'] ),
 			)
 		);
-		// Whoever planned it started it, not the visitor whose request happened to notice.
-		$this->state->update( array( 'by' => max( 0, (int) $plan['by'] ) ) );
 
 		/**
 		 * Fires when a planned freeze starts.
@@ -534,6 +529,34 @@ final class Planner implements Service {
 		 * @param bool  $network Whether it is the network's plan.
 		 */
 		do_action( 'axle_read_only_mode_plan_started', $plan, $network );
+	}
+
+	/**
+	 * Runs the check before freezing again as a freeze starts, and keeps its findings for the start email.
+	 *
+	 * @param array $freeze The freeze that starts: start, end, area, cron, visitors.
+	 */
+	public static function record_findings( array $freeze ): void {
+		$start  = (int) ( $freeze['start'] ?? 0 );
+		$end    = (int) ( $freeze['end'] ?? 0 );
+		$result = ( new Checks() )->run(
+			array(
+				'start'    => $start,
+				'minutes'  => $end > $start ? (int) ceil( ( $end - $start ) / MINUTE_IN_SECONDS ) : 0,
+				'scope'    => (string) ( $freeze['area'] ?? Scopes::ALL ),
+				'cron'     => ! empty( $freeze['cron'] ),
+				'visitors' => ! empty( $freeze['visitors'] ),
+			)
+		);
+
+		update_option(
+			self::FINDINGS,
+			array(
+				'start' => $start,
+				'lines' => self::finding_lines( $result ),
+			),
+			false
+		);
 	}
 
 	/**
