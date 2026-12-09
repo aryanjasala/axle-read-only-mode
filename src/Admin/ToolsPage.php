@@ -470,11 +470,14 @@ final class ToolsPage implements Service {
 			return;
 		}
 		?>
-		<section class="axle-card axle-rom-start" aria-labelledby="axle-rom-start-title">
-			<div class="axle-card__head">
-				<h2 class="axle-card__title" id="axle-rom-start-title"><?php esc_html_e( 'Get started', 'axle-read-only-mode' ); ?></h2>
-				<?php Forms::button( admin_url( 'admin-post.php' ), self::ACTION, 'dismiss_start', __( 'Dismiss this card', 'axle-read-only-mode' ), 'link' ); ?>
-			</div>
+		<section class="axle-card axle-card--dismissible axle-rom-start" aria-labelledby="axle-rom-start-title">
+			<h2 class="axle-card__title" id="axle-rom-start-title"><?php esc_html_e( 'Get started', 'axle-read-only-mode' ); ?></h2>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<?php wp_nonce_field( self::ACTION ); ?>
+				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
+				<input type="hidden" name="task" value="dismiss_start">
+				<?php AxleUi::dismiss_button(); ?>
+			</form>
 			<ol class="axle-steps">
 				<?php foreach ( $steps as $step ) : ?>
 					<li class="axle-step">
@@ -962,10 +965,11 @@ final class ToolsPage implements Service {
 				<div class="axle-empty"><p><?php esc_html_e( 'Nothing yet. Attempts to save, upload, comment or submit a form will be listed here, so you know what to redo on the new server.', 'axle-read-only-mode' ); ?></p></div>
 			<?php else : ?>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Blocked requests', 'axle-read-only-mode' ); ?>">
-				<table class="widefat striped">
+				<?php // Core's list-table markup: at 782 px and below each row folds to its time, with a toggle for the rest. ?>
+				<table class="wp-list-table widefat striped table-view-list axle-rom-blocked-list">
 					<thead>
 						<tr>
-							<th scope="col"><?php esc_html_e( 'When', 'axle-read-only-mode' ); ?></th>
+							<th scope="col" class="column-primary"><?php esc_html_e( 'When', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Who', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Where', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Affects', 'axle-read-only-mode' ); ?></th>
@@ -976,12 +980,12 @@ final class ToolsPage implements Service {
 					<tbody>
 						<?php foreach ( $entries as $entry ) : ?>
 							<tr>
-								<td><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?></td>
-								<td><?php echo esc_html( '' !== BlockedLog::who( $entry ) ? BlockedLog::who( $entry ) : __( 'Visitor', 'axle-read-only-mode' ) ); ?></td>
-								<td><?php echo esc_html( self::source_label( (string) $entry['source'] ) ); ?></td>
-								<td><?php echo esc_html( isset( $entry['area'] ) ? Scopes::area_label( (string) $entry['area'] ) : '-' ); ?></td>
-								<td><?php self::result_badge( $entry ); ?></td>
-								<td><code><?php echo esc_html( $entry['where'] ); ?></code></td>
+								<td class="column-primary"><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?><?php AxleUi::toggle_row(); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Who', 'axle-read-only-mode' ); ?>"><?php echo esc_html( '' !== BlockedLog::who( $entry ) ? BlockedLog::who( $entry ) : __( 'Visitor', 'axle-read-only-mode' ) ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Where', 'axle-read-only-mode' ); ?>"><?php echo esc_html( self::source_label( (string) $entry['source'] ) ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Affects', 'axle-read-only-mode' ); ?>"><?php echo esc_html( isset( $entry['area'] ) ? Scopes::area_label( (string) $entry['area'] ) : '-' ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Result', 'axle-read-only-mode' ); ?>"><?php self::result_badge( $entry ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Request', 'axle-read-only-mode' ); ?>"><code class="axle-code"><?php echo esc_html( $entry['where'] ); ?></code></td>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
