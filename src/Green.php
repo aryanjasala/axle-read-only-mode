@@ -90,7 +90,7 @@ final class Green implements Service {
 		add_filter( 'axle_read_only_mode_allow_ability', array( $this, 'allow_ability' ), 10, 2 );
 		add_filter( 'axle_read_only_mode_is_frozen', array( $this, 'open_for_rollback' ) );
 		add_filter( 'axle_read_only_mode_scope', array( $this, 'content_only_for_rollback' ) );
-		add_filter( 'pre_get_ready_cron_jobs', array( $this, 'keep_smoke_test_cron' ), 20 );
+		add_filter( 'axle_read_only_mode_hold_cron_event', array( $this, 'hold_cron_event' ), 10, 2 );
 	}
 
 	/**
@@ -423,13 +423,13 @@ final class Green implements Service {
 	 *
 	 * Without it a server-tier run, queued on WP-Cron, would never start and the freeze would wait for the hard limit.
 	 *
-	 * @param mixed $jobs Ready jobs the freeze left, in the shape wp_get_ready_cron_jobs() returns.
-	 * @return mixed
+	 * @param mixed  $hold Whether the freeze holds the event.
+	 * @param string $hook The event's hook.
+	 * @return bool
 	 */
-	public function keep_smoke_test_cron( $jobs ) {
-		// Not an array: the freeze does not pause scheduled tasks, and WordPress reads them itself.
-		if ( ! is_array( $jobs ) || ! $this->state->waits_for_green() || ! function_exists( '_get_cron_array' ) ) {
-			return $jobs;
+	public function hold_cron_event( $hold, $hook = '' ): bool {
+		if ( ! $hold || ! $this->state->waits_for_green() ) {
+			return (bool) $hold;
 		}
 
 		/**
@@ -438,22 +438,13 @@ final class Green implements Service {
 		 * @param string[] $prefixes Default the Smoke Test events and this plugin's own.
 		 */
 		$prefixes = array_map( 'strval', (array) apply_filters( 'axle_read_only_mode_green_cron_prefixes', array( 'axle_smoke_test_', 'axle_read_only_mode_green_' ) ) );
-		$now      = microtime( true );
 
-		foreach ( (array) _get_cron_array() as $timestamp => $hooks ) {
-			if ( $timestamp > $now ) {
-				break;
-			}
-			foreach ( (array) $hooks as $hook => $events ) {
-				foreach ( $prefixes as $prefix ) {
-					if ( '' !== $prefix && 0 === strpos( (string) $hook, $prefix ) ) {
-						$jobs[ $timestamp ][ $hook ] = $events;
-						break;
-					}
-				}
+		foreach ( $prefixes as $prefix ) {
+			if ( '' !== $prefix && 0 === strpos( (string) $hook, $prefix ) ) {
+				return false;
 			}
 		}
 
-		return $jobs;
+		return true;
 	}
 }

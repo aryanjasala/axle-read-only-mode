@@ -281,6 +281,43 @@ final class ScopeTest extends TestCase {
 		$this->assertSame( array( 'publish_future_post' ), array_keys( $ready[ $now - 20 ] ), 'Only update checks are held in a settings and code freeze.' );
 	}
 
+	public function test_cron_holds_only_take_out_what_the_freeze_holds_from_the_list_it_is_given(): void {
+		$now = time();
+		Functions\when( '_get_cron_array' )->justReturn(
+			array(
+				$now - 20 => array(
+					'wp_version_check'    => array( 'a' => array() ),
+					'wp_update_plugins'   => array( 'b' => array() ),
+					'publish_future_post' => array( 'c' => array() ),
+				),
+			)
+		);
+		// Another plugin, such as Axle Staging Guard on a staging copy, already held the plugin update check.
+		$given = array(
+			$now - 20 => array(
+				'wp_version_check'    => array( 'a' => array() ),
+				'publish_future_post' => array( 'c' => array() ),
+			),
+		);
+
+		$this->freeze( 'content' );
+		$ready = ( new SideEffects( new State() ) )->no_cron_jobs( $given );
+
+		$this->assertSame( array( $now - 20 => array( 'wp_version_check' => array( 'a' => array() ) ) ), $ready, 'The freeze holds the post, and never puts back what the other plugin held.' );
+
+		$this->freeze( 'code' );
+		$this->assertSame( array( $now - 20 => array( 'publish_future_post' => array( 'c' => array() ) ) ), ( new SideEffects( new State() ) )->no_cron_jobs( $given ) );
+	}
+
+	public function test_code_can_let_one_scheduled_event_run_through_a_freeze(): void {
+		$now = time();
+		Functions\when( '_get_cron_array' )->justReturn( array( $now - 5 => array( 'my_backup' => array( 'a' => array() ), 'publish_future_post' => array( 'b' => array() ) ) ) );
+		Filters\expectApplied( 'axle_read_only_mode_hold_cron_event' )->twice()->andReturnUsing( static fn( $hold, $hook ) => 'my_backup' !== $hook && $hold );
+		$this->freeze( 'all' );
+
+		$this->assertSame( array( $now - 5 => array( 'my_backup' => array( 'a' => array() ) ) ), ( new SideEffects( new State() ) )->no_cron_jobs() );
+	}
+
 	public function test_side_effects_register_what_the_scope_covers(): void {
 		$this->freeze( 'content' );
 		( new SideEffects( new State() ) )->register();
