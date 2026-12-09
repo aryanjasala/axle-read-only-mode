@@ -301,6 +301,8 @@ final class NetworkTest extends TestCase {
 			}
 		);
 		Functions\when( 'get_home_url' )->alias( fn( $id ) => 'https://example.test/site' . $id . '/' );
+		Functions\when( 'is_multisite' )->justReturn( true );
+		Functions\when( 'get_current_blog_id' )->justReturn( 1 );
 		$network_log = new NetworkLog( $this->network_state() );
 
 		$sites = $network_log->sites();

@@ -248,6 +248,98 @@ final class PlannerTest extends TestCase {
 		$this->assertStringContainsString( '5 minutes', $upcoming['message'] );
 	}
 
+	public function test_someone_exempt_from_a_freeze_set_with_at_gets_no_heads_up(): void {
+		Functions\when( 'is_user_logged_in' )->justReturn( true );
+		Functions\when( 'current_user_can' )->justReturn( true );
+		$this->options[ State::OPTION ] = array(
+			'active' => true,
+			'start'  => time() + 5 * MINUTE_IN_SECONDS,
+			'end'    => time() + HOUR_IN_SECONDS,
+			'exempt' => array( 7 ),
+		);
+
+		$this->assertNull( ( new HeadsUp( array( array( 'state' => new State(), 'planner' => null ) ) ) )->upcoming(), 'Exempt people skip the countdown, as they do for planned freezes.' );
+	}
+
+	public function test_a_due_plan_starts_as_a_scheduled_freeze_and_its_start_is_checked_and_announced(): void {
+		$planner = $this->planner();
+		$planner->save(
+			array(
+				'start'   => $this->hours_ahead( 1 ),
+				'minutes' => 30,
+			)
+		);
+		$plans                            = $this->options[ Planner::OPTION ];
+		$plans['abc12345']['start']       = time() - 5;
+		$this->options[ Planner::OPTION ] = $plans;
+
+		$planner->tick();
+		$this->assertTrue( $this->options[ State::OPTION ]['announce'] );
+
+		Actions\expectDone( 'axle_read_only_mode_scheduled_started' )->once();
+		$history = new History();
+		( new Freezer( new State(), new BlockedLog( $history ), $history ) )->announce_scheduled_start();
+
+		$this->assertSame( time() - 5, $this->options[ Planner::FINDINGS ]['start'], 'The check ran again at the start, for the email.' );
+	}
+
+	public function test_changing_a_plan_keeps_what_the_change_does_not_give(): void {
+		$planner = $this->planner();
+		$planner->save(
+			array(
+				'start'           => $this->hours_ahead( 3 ),
+				'reason'          => 'Release night',
+				'visitor_message' => 'Back at 3 am.',
+				'days'            => array( 5 ),
+				'exempt'          => array( 3, 7 ),
+				'lead'            => 30,
+			)
+		);
+
+		// Sam changes the reason only, as WP-CLI `plan --id` does.
+		$plan = $planner->save( array( 'reason' => 'Release night, part two' ), 'abc12345' );
+
+		$this->assertSame( 'Release night, part two', $plan['reason'] );
+		$this->assertSame( 'Back at 3 am.', $plan['visitor_message'] );
+		$this->assertSame( array( 5 ), $plan['days'], 'Still weekly.' );
+		$this->assertSame( array( 3, 7 ), $plan['exempt'] );
+		$this->assertSame( 30, $plan['lead'] );
+	}
+
+	public function test_the_plan_form_keeps_other_peoples_exemptions(): void {
+		Functions\when( 'check_admin_referer' )->justReturn( 1 );
+		Functions\when( 'wp_unslash' )->returnArg();
+		Functions\when( 'sanitize_key' )->alias( 'strtolower' );
+		Functions\when( 'absint' )->alias( static fn( $value ) => abs( (int) $value ) );
+		Functions\when( 'wp_timezone' )->alias( static fn() => new \DateTimeZone( 'UTC' ) );
+		$planner = $this->planner();
+		$planner->save(
+			array(
+				'start'           => $this->hours_ahead( 3 ),
+				'reason'          => 'Release night',
+				'visitor_message' => 'Back at 3 am.',
+				'exempt'          => array( 3, 7 ),
+			)
+		);
+
+		// User 7 edits the reason and unticks "Let me keep editing". User 3 planned to keep working.
+		$_POST = array(
+			'plan'     => 'abc12345',
+			'start'    => gmdate( 'Y-m-d\TH:i', $this->hours_ahead( 3 ) ),
+			'minutes'  => '60',
+			'reason'   => 'Release night, moved',
+			'visitors' => '1',
+			'cron'     => '1',
+		);
+		$result = \AryanX\Axle\ReadOnlyMode\Admin\PlansView::handle( $planner, 'plan_save', 'axle_read_only_mode' );
+		$_POST  = array();
+
+		$this->assertSame( 'plan_updated', $result['done'] );
+		$plan = $planner->get( 'abc12345' );
+		$this->assertSame( array( 3 ), $plan['exempt'], 'Only the person editing changed their own exemption.' );
+		$this->assertSame( 'Back at 3 am.', $plan['visitor_message'] );
+	}
+
 	public function test_the_heads_up_is_not_for_visitors(): void {
 		Functions\when( 'is_user_logged_in' )->justReturn( false );
 		$this->options[ State::OPTION ] = array(

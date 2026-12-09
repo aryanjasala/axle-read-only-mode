@@ -5,7 +5,7 @@ const PLANS = `${ PAGE }&tab=plans`;
 const CLASSIC = 'aro-e2e-classic.php';
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'axle_read_only_mode_plans', 'axle_read_only_mode_start_findings' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'axle_read_only_mode_plans', 'axle_read_only_mode_start_findings' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {
@@ -57,6 +57,33 @@ test.describe( 'Planned freezes', () => {
 		await page.getByRole( 'button', { name: 'Cancel this planned freeze' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Planned freeze cancelled' );
 		expect( plans() ).toHaveLength( 0 );
+	} );
+
+	test( 'changing a plan keeps what the change does not touch, and other people stay exempt', async ( { page } ) => {
+		const editor = Number( wp( 'user', 'create', 'axle-rom-priya', 'priya@example.com', '--role=administrator', '--display_name=Priya', '--porcelain' ) );
+		try {
+			wp( 'axle-read-only-mode', 'plan', `--start=${ wpEval( "echo wp_date( 'Y-m-d H:i', time() + 3 * HOUR_IN_SECONDS );" ) }`, '--days=fri', '--reason=Release night' );
+			wpEval( `$p = get_option( 'axle_read_only_mode_plans' ); $k = array_key_first( $p ); $p[ $k ]['exempt'] = array( ${ editor } ); $p[ $k ]['visitor_message'] = 'Back at 3 am.'; update_option( 'axle_read_only_mode_plans', $p );` );
+			const id = plans()[ 0 ].id;
+
+			// WP-CLI: only the reason changes. The plan stays weekly.
+			wp( 'axle-read-only-mode', 'plan', `--id=${ id }`, '--reason=Release night, part two' );
+			expect( plans()[ 0 ] ).toMatchObject( { reason: 'Release night, part two', repeat: 'Fri' } );
+
+			// The form says who else keeps editing, and saving keeps them.
+			await page.goto( `${ PLANS }&edit=${ id }` );
+			await expect( page.locator( '#axle-rom-plan-form' ) ).toContainText( 'Also exempt: Priya' );
+			await page.getByLabel( 'Reason' ).fill( 'Release night, moved' );
+			await page.getByRole( 'button', { name: 'Save changes' } ).click();
+			await expect( page.locator( '.notice-success' ) ).toContainText( 'Planned freeze changed' );
+
+			const saved = JSON.parse( wpEval( 'echo wp_json_encode( array_values( get_option( "axle_read_only_mode_plans" ) )[0] );' ) );
+			expect( saved.exempt ).toEqual( [ editor ] );
+			expect( saved.visitor_message ).toBe( 'Back at 3 am.' );
+			expect( saved.days ).toEqual( [ 5 ] );
+		} finally {
+			wp( 'user', 'delete', String( editor ), '--yes' );
+		}
 	} );
 
 	test( 'a start in the past is refused with a message', async ( { page } ) => {
@@ -159,27 +186,68 @@ test.describe( 'Changes made while the site is read-only are not lost', () => {
 		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).isPostSavingLocked() ) ).toBe( true );
 
 		// A copy waits in the browser.
-		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:post:${ id }` ), postId ) ).toContain( 'Typed during the freeze' );
+		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:1:1:post:${ id }` ), postId ) ).toContain( 'Typed during the freeze' );
 		expect( wp( 'post', 'get', String( postId ), '--field=post_title' ) ).toBe( 'Keep my words' );
 
 		wp( 'axle-read-only-mode', 'off' );
 		await heartbeat( page );
 		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'Your changes were saved' } ) ).toBeVisible();
 		await expect.poll( () => wp( 'post', 'get', String( postId ), '--field=post_title' ) ).toBe( 'Typed during the freeze' );
-		expect( await page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:post:${ id }` ), postId ) ).toBeNull();
+		expect( await page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:1:1:post:${ id }` ), postId ) ).toBeNull();
 	} );
 
-	test( 'a copy kept before a reload is saved after the freeze when the post did not change', async ( { page } ) => {
+	test( 'a copy kept before a reload is offered after the freeze, and goes into the editor only when chosen', async ( { page } ) => {
 		await openEditor( page, postId );
 		await page.evaluate( () => window.wp.data.dispatch( 'core/editor' ).editPost( { title: 'Survives a reload' } ) );
 		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--scope=content' );
 		await heartbeat( page );
-		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:post:${ id }` ), postId ) ).toContain( 'Survives a reload' );
+		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:1:1:post:${ id }` ), postId ) ).toContain( 'Survives a reload' );
 
 		wp( 'axle-read-only-mode', 'off' );
 		await page.evaluate( () => ( window.onbeforeunload = null ) );
 		await page.goto( `/wp-admin/post.php?post=${ postId }&action=edit` );
+
+		const choice = page.locator( EDITOR_NOTICE ).filter( { hasText: 'kept in this browser' } );
+		await expect( choice ).toBeVisible();
+		await expect( choice ).toContainText( 'not in the editor yet' );
+		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).getEditedPostAttribute( 'title' ) ) ).toBe( 'Keep my words' );
+
+		await choice.getByRole( 'button', { name: 'Save my version' } ).click();
 		await expect.poll( () => wp( 'post', 'get', String( postId ), '--field=post_title' ) ).toBe( 'Survives a reload' );
+	} );
+
+	test( 'a copy from an earlier visit can be turned down without touching the editor', async ( { page } ) => {
+		await openEditor( page, postId );
+		await page.evaluate(
+			( id ) => window.localStorage.setItem( `axle-read-only-mode:1:1:post:${ id }`, JSON.stringify( { title: 'Old idea', excerpt: '', content: '', base: '', time: Date.now() - 60000 } ) ),
+			postId
+		);
+		await page.evaluate( () => ( window.onbeforeunload = null ) );
+		await page.reload();
+
+		const choice = page.locator( EDITOR_NOTICE ).filter( { hasText: 'kept in this browser' } );
+		await expect( choice ).toContainText( 'The post was saved again' );
+		await choice.getByRole( 'button', { name: 'Use the saved version' } ).click();
+		await expect( choice ).toBeHidden();
+		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).getEditedPostAttribute( 'title' ) ) ).toBe( 'Keep my words' );
+		expect( await page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:1:1:post:${ id }` ), postId ) ).toBeNull();
+	} );
+
+	test( 'copies that belong to another site or person, or are too old, never reach the editor', async ( { page } ) => {
+		await openEditor( page, postId );
+		await page.evaluate( ( id ) => {
+			const copy = ( title, age ) => JSON.stringify( { title, excerpt: '', content: '', base: '', time: Date.now() - age } );
+			window.localStorage.setItem( `axle-read-only-mode:2:1:post:${ id }`, copy( 'Another site', 1000 ) );
+			window.localStorage.setItem( `axle-read-only-mode:1:9:post:${ id }`, copy( 'Another person', 1000 ) );
+			window.localStorage.setItem( `axle-read-only-mode:1:1:post:${ id }`, copy( 'Weeks ago', 30 * 86400000 ) );
+		}, postId );
+		await page.evaluate( () => ( window.onbeforeunload = null ) );
+		await page.reload();
+		await page.waitForFunction( () => window.wp && window.wp.data && window.wp.data.select( 'core/editor' ).getCurrentPost().modified_gmt );
+
+		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:1:1:post:${ id }` ), postId ) ).toBeNull();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'kept in this browser' } ) ).toHaveCount( 0 );
+		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).getEditedPostAttribute( 'title' ) ) ).toBe( 'Keep my words' );
 	} );
 
 	test( 'when someone else changed the post meanwhile, both versions are offered and nothing is overwritten', async ( { page } ) => {
@@ -187,7 +255,7 @@ test.describe( 'Changes made while the site is read-only are not lost', () => {
 		await page.evaluate( () => window.wp.data.dispatch( 'core/editor' ).editPost( { title: 'My version' } ) );
 		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--scope=content' );
 		await heartbeat( page );
-		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:post:${ id }` ), postId ) ).toContain( 'My version' );
+		await expect.poll( () => page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:1:1:post:${ id }` ), postId ) ).toContain( 'My version' );
 
 		// Someone with WP-CLI (never blocked) changes the post on the server.
 		await page.waitForTimeout( 1100 );

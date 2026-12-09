@@ -354,6 +354,8 @@ final class NotifierTest extends TestCase {
 	}
 
 	public function test_a_freeze_set_for_later_announces_itself_once_when_it_starts(): void {
+		// No checks to run at the start: the real ones need a database.
+		Filters\expectApplied( 'axle_read_only_mode_checks' )->andReturn( array() );
 		$history = new History();
 		$state   = new State();
 		$freezer = new Freezer( $state, new BlockedLog( $history ), $history );
@@ -376,6 +378,72 @@ final class NotifierTest extends TestCase {
 		$freezer->announce_scheduled_start();
 
 		$this->assertFalse( $this->options[ State::OPTION ]['announce'] );
+	}
+
+	public function test_planned_and_at_freezes_send_the_same_start_email_with_the_default_boxes(): void {
+		Filters\expectApplied( 'axle_read_only_mode_checks' )->andReturn( array() );
+		$this->enable( array( 'events' => array( 'started', 'ended', 'expired' ) ) );
+		$notifier = $this->notifier();
+		$history  = new History();
+		$freezer  = new Freezer( new State(), new BlockedLog( $history ), $history );
+
+		// Set with "At": nothing when it is made.
+		$freezer->freeze(
+			array(
+				'start'   => time() + 3600,
+				'minutes' => 30,
+			)
+		);
+		$notifier->on_started( $this->options[ State::OPTION ] );
+		$this->assertSame( array(), $this->mail );
+
+		// Its start: one email, though only "A freeze starts" is ticked.
+		$this->options[ State::OPTION ]['start'] = time() - 5;
+		$this->options[ State::OPTION ]['end']   = time() + 1800;
+		$freezer->announce_scheduled_start();
+		$notifier->on_scheduled_started( $this->options[ State::OPTION ] );
+		$this->assertCount( 1, $this->mail );
+		$this->assertStringContainsString( 'Scheduled freeze started', $this->mail[0]['subject'] );
+
+		// A plan starts the same way: the email comes when it is announced, once.
+		$this->transients = array();
+		$freezer->unfreeze( 'user' );
+		$freezer->freeze(
+			array(
+				'start'     => time() - 2,
+				'minutes'   => 30,
+				'scheduled' => true,
+				'by'        => 5,
+			)
+		);
+		$notifier->on_started( $this->options[ State::OPTION ] );
+		$this->assertCount( 1, $this->mail, 'Not on `started`: a planned freeze is told about at its announcement.' );
+		$freezer->announce_scheduled_start();
+		$notifier->on_scheduled_started( $this->options[ State::OPTION ] );
+		$this->assertCount( 2, $this->mail );
+		$this->assertStringContainsString( 'Scheduled freeze started', $this->mail[1]['subject'] );
+		$this->assertStringContainsString( 'Who: Nobody: it was scheduled', $this->mail[1]['body'] );
+	}
+
+	public function test_a_scheduled_start_sends_nothing_when_neither_start_box_is_ticked(): void {
+		$this->enable( array( 'events' => array( 'ended', 'expired' ) ) );
+
+		$this->notifier()->on_scheduled_started( $this->freeze() );
+
+		$this->assertSame( array(), $this->mail );
+	}
+
+	public function test_the_start_email_of_a_freeze_set_with_at_lists_what_the_check_found(): void {
+		$this->enable( array( 'events' => array( 'started' ) ) );
+		$freeze                             = $this->freeze();
+		$this->options[ Planner::FINDINGS ] = array(
+			'start' => $freeze['start'],
+			'lines' => array( '- 1 order is waiting for payment' ),
+		);
+
+		$this->notifier()->on_scheduled_started( $freeze );
+
+		$this->assertStringContainsString( '1 order is waiting for payment', $this->mail[0]['body'] );
 	}
 
 	public function test_a_freeze_that_starts_now_does_not_wait_to_be_announced(): void {

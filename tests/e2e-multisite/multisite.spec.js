@@ -16,7 +16,7 @@ const reset = () =>
 	wp(
 		'eval',
 		`delete_site_option( 'axle_read_only_mode_network_state' ); delete_site_option( 'axle_read_only_mode_network_history' ); delete_site_option( 'axle_read_only_mode_network_settings' );
-		foreach ( get_sites( array( 'fields' => 'ids' ) ) as $id ) { switch_to_blog( $id ); foreach ( array( 'state', 'log', 'history', 'settings' ) as $n ) { delete_option( 'axle_read_only_mode_' . $n ); } restore_current_blog(); }`
+		foreach ( get_sites( array( 'fields' => 'ids' ) ) as $id ) { switch_to_blog( $id ); foreach ( array( 'state', 'log', 'tally_since', 'tally_blocked', 'tally_allowed', 'history', 'settings' ) as $n ) { delete_option( 'axle_read_only_mode_' . $n ); } restore_current_blog(); }`
 	);
 
 // A REST call on a site of the network, as the logged-in super admin.
