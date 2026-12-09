@@ -71,6 +71,17 @@ final class Request {
 	}
 
 	/**
+	 * Whether a query argument is there as one value, not a list.
+	 *
+	 * @param string $key Argument name.
+	 * @return bool
+	 */
+	public static function has_text( string $key ): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
+		return isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] );
+	}
+
+	/**
 	 * A value from the query or the posted form, as a key. WordPress fills
 	 * $_REQUEST from both.
 	 *
