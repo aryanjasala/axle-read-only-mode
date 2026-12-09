@@ -89,7 +89,12 @@ test.describe( 'Planned freezes', () => {
 	test( 'a start in the past is refused with a message', async ( { page } ) => {
 		await page.goto( PLANS );
 		const past = wpEval( "echo wp_date( 'Y-m-d\\TH:i', time() - HOUR_IN_SECONDS );" );
-		await page.getByLabel( 'Starts at' ).fill( past );
+		const start = page.getByLabel( 'Starts at' );
+		await start.fill( past );
+		// The browser refuses it first.
+		expect( await start.evaluate( ( field ) => field.validity.rangeUnderflow ) ).toBe( true );
+		// The server refuses it too, for a script or an old browser.
+		await start.evaluate( ( field ) => field.removeAttribute( 'min' ) );
 		await page.getByRole( 'button', { name: 'Plan this freeze' } ).click();
 		await expect( page.locator( '.notice-error' ) ).toContainText( 'Choose a start time in the future' );
 		expect( plans() ).toHaveLength( 0 );
