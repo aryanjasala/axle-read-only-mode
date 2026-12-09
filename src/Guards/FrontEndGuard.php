@@ -7,6 +7,7 @@
 
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
+use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 
@@ -74,7 +75,6 @@ final class FrontEndGuard implements Service {
 	 * @return bool
 	 */
 	private function is_rest_request(): bool {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only inspected.
-		return isset( $_GET['rest_route'] ) || false !== strpos( Blocker::uri(), '/' . rest_get_url_prefix() . '/' );
+		return Request::has( 'rest_route' ) || false !== strpos( Blocker::uri(), '/' . rest_get_url_prefix() . '/' );
 	}
 }

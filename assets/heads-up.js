@@ -1,19 +1,21 @@
 /**
- * Axle Read-Only Mode: the countdown notice before a planned freeze starts, on
- * every admin screen except the block editor (which has its own). Kept current
- * through the Heartbeat: a plan that is moved or cancelled changes or removes it.
+ * Axle Read-Only Mode: the countdown in the toolbar before a planned freeze
+ * starts, on every admin screen except the block editor (which has its own
+ * notice). Kept current through the Heartbeat: a plan that is moved or
+ * cancelled changes or removes it.
  */
 ( function ( wp, $, settings ) {
 	'use strict';
 
-	var element = document.querySelector( '[data-aro-heads-up]' );
+	var element = document.querySelector( '[data-axle-rom-heads-up]' );
 	var upcoming = settings && settings.upcoming;
 
 	if ( ! element || ! upcoming ) {
 		return;
 	}
 
-	var notice = element.closest( '.notice' );
+	// The toolbar item that holds the words, hidden when the plan goes away.
+	var notice = element.closest( 'li' ) || element;
 	var strings = settings.strings;
 	var offset = upcoming.now * 1000 - Date.now();
 	var announced = false;

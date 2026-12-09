@@ -18,7 +18,7 @@
       "url": "/wp-admin/tools.php?page=axle-read-only-mode",
       "steps": [
         {
-          "waitFor": ".aro-check--editing .axle-badge--warning"
+          "waitFor": ".axle-rom-check--editing .axle-badge--warning"
         }
       ],
       "cleanup": [
@@ -36,7 +36,7 @@
           "click": "input[name=freeze_scope][value=code]"
         },
         {
-          "waitFor": ".aro-check--editing .axle-badge--neutral"
+          "waitFor": ".axle-rom-check--editing .axle-badge--neutral"
         }
       ]
     },
@@ -57,7 +57,7 @@
       "url": "/wp-admin/tools.php?page=axle-read-only-mode",
       "steps": [
         {
-          "waitFor": ".aro-countdown"
+          "waitFor": ".axle-rom-countdown"
         }
       ],
       "cleanup": [
@@ -85,7 +85,7 @@
         ["eval", "update_option( 'axle_read_only_mode_log', array( array( 'time' => time() - 60, 'user' => 1, 'where' => 'POST /wp/v2/posts/1', 'source' => 'rest' ), array( 'time' => time() - 45, 'user' => 0, 'where' => 'POST /', 'source' => 'front-end', 'allowed' => true, 'via' => 'settings' ), array( 'time' => time() - 30, 'user' => 0, 'where' => '/wp-comments-post.php', 'source' => 'front-end' ) ), false );"]
       ],
       "url": "/wp-admin/tools.php?page=axle-read-only-mode",
-      "steps": [{ "waitFor": ".aro-countdown" }],
+      "steps": [{ "waitFor": ".axle-rom-countdown" }],
       "cleanup": [
         ["axle-read-only-mode", "off"],
         ["option", "delete", "axle_read_only_mode_log"],
@@ -98,7 +98,7 @@
         ["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer()->freeze( array( 'start' => time() + 3600, 'minutes' => 30, 'reason' => 'Release night' ) );"]
       ],
       "url": "/wp-admin/tools.php?page=axle-read-only-mode",
-      "steps": [{ "waitFor": ".aro-status.is-scheduled" }],
+      "steps": [{ "waitFor": ".axle-rom-status.is-scheduled" }],
       "cleanup": [
         ["axle-read-only-mode", "off"]
       ]
@@ -106,7 +106,7 @@
     {
       "name": "Tools > Read-Only Mode > Settings, empty allow-list",
       "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=settings",
-      "steps": [{ "waitFor": ".aro-allow" }],
+      "steps": [{ "waitFor": ".axle-rom-allow" }],
       "cleanup": [
         ["option", "delete", "axle_read_only_mode_settings"]
       ]
@@ -122,7 +122,7 @@
         ["axle-read-only-mode", "allow", "user", "admin"]
       ],
       "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=settings",
-      "steps": [{ "waitFor": ".aro-matches" }],
+      "steps": [{ "waitFor": ".axle-rom-matches" }],
       "cleanup": [
         ["option", "delete", "axle_read_only_mode_settings"]
       ]
@@ -132,14 +132,14 @@
       "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=settings",
       "steps": [
         {
-          "fill": "#aro-allow-rest",
+          "fill": "#axle-rom-allow-rest",
           "value": "/wp/v2"
         },
         {
           "click": "#submit"
         },
         {
-          "waitFor": ".aro-rejected"
+          "waitFor": ".axle-rom-rejected"
         }
       ],
       "cleanup": [
@@ -152,7 +152,7 @@
         ["axle-read-only-mode", "notify", "--enable", "--to=ops@example.com,pager@example.com", "--events=started,ended,expired"]
       ],
       "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=settings",
-      "steps": [{ "waitFor": ".aro-notify" }],
+      "steps": [{ "waitFor": ".axle-rom-notify" }],
       "cleanup": [
         ["option", "delete", "axle_read_only_mode_settings"]
       ]
@@ -163,18 +163,18 @@
         ["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-allow.php', WPMU_PLUGIN_DIR . '/aro-e2e-allow.php' ); update_option( 'aro_e2e_suggest', 1 );"]
       ],
       "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=settings",
-      "steps": [{ "waitFor": ".aro-suggestions" }],
+      "steps": [{ "waitFor": ".axle-rom-suggestions" }],
       "cleanup": [
         ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-allow.php' ); delete_option( 'aro_e2e_suggest' );"]
       ]
     },
     {
-      "name": "Dashboard notice and toolbar item during a freeze",
+      "name": "Dashboard toolbar item during a freeze",
       "setup": [
         ["axle-read-only-mode", "on", "--minutes=30"]
       ],
       "url": "/wp-admin/index.php",
-      "include": [".axle-read-only-mode-notice", "#wp-admin-bar-axle-read-only-mode"],
+      "include": ["#wp-admin-bar-axle-read-only-mode"],
       "cleanup": [
         ["axle-read-only-mode", "off"]
       ]
@@ -189,23 +189,23 @@
         ["axle-read-only-mode", "on", "--minutes=30"]
       ],
       "editor": "{post}",
-      "steps": [{ "waitFor": ".components-notice:has-text(\"frozen\")" }],
-      "include": [".components-notice.is-warning"],
+      "steps": [{ "waitFor": ".components-notice:has-text(\"frozen\"), .notices-inline-notices__notice:has-text(\"frozen\")" }],
+      "include": [".components-notice.is-warning, .notices-inline-notices__notice.is-warning"],
       "cleanup": [
         ["axle-read-only-mode", "off"],
         ["post", "delete", "{post}", "--force"]
       ]
     },
-    {"name": "Tools > Read-Only Mode > Planned, nothing planned", "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=plans", "steps": [{"waitFor": ".aro-plans .axle-empty"}]},
-    {"name": "Tools > Read-Only Mode > Planned, a weekly plan with the cancel step open", "setup": [["axle-read-only-mode", "plan", "--start=2031-01-05 02:00", "--minutes=45", "--scope=content", "--days=mon,thu", "--reason=Release night", "--lead=20"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=plans", "steps": [{"click": ".aro-cancel summary"}, {"waitFor": ".aro-cancel .axle-confirm"}], "cleanup": [["option", "delete", "axle_read_only_mode_plans"]]},
-    {"name": "Tools > Read-Only Mode > Planned, changing a plan", "setup": [{"wp": ["eval", "$p = AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->planner()->save( array( 'start' => time() + 30 * DAY_IN_SECONDS, 'minutes' => 45, 'days' => array( 1 ), 'reason' => 'Release night' ) ); echo $p['id'];"], "save": "plan"}], "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=plans&edit={plan}", "steps": [{"waitFor": "#aro-plan-form .axle-card__title:has-text(\"Change the planned freeze\")"}], "cleanup": [["option", "delete", "axle_read_only_mode_plans"]]},
-    {"name": "Tools > Read-Only Mode, freezing while someone is editing asks in place", "setup": [["eval", "$u = username_exists( 'aro-a11y' ); if ( ! $u ) { $u = wp_create_user( 'aro-a11y', wp_generate_password(), 'aro-a11y@example.com' ); } wp_update_user( array( 'ID' => $u, 'display_name' => 'Priya Editor', 'role' => 'editor' ) ); $p = wp_insert_post( array( 'post_title' => 'Spring launch', 'post_status' => 'publish' ) ); update_post_meta( $p, '_edit_lock', time() . ':' . $u ); update_option( 'aro_a11y_posts', array( $p, $u ) );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".aro-check--editing .axle-badge--warning"}, {"click": "#submit"}, {"waitFor": "#aro-freeze-confirm:not([hidden])"}], "include": ["#aro-freeze-confirm"], "cleanup": [["eval", "$ids = (array) get_option( 'aro_a11y_posts' ); wp_delete_post( (int) $ids[0], true ); require_once ABSPATH . 'wp-admin/includes/user.php'; wp_delete_user( (int) $ids[1] ); delete_option( 'aro_a11y_posts' );"]]},
-    {"name": "Dashboard heads-up before a planned freeze", "setup": [["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->planner()->save( array( 'start' => time() + 600, 'minutes' => 30, 'reason' => 'Deploy' ) );"]], "url": "/wp-admin/index.php", "include": [".axle-heads-up"], "steps": [{"waitFor": ".axle-heads-up strong"}], "cleanup": [["option", "delete", "axle_read_only_mode_plans"]]},
-    {"name": "Block editor heads-up before a planned freeze", "setup": [{"wp": ["post", "create", "--post_title=Heads-up check", "--post_status=publish", "--porcelain"], "save": "post"}, ["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->planner()->save( array( 'start' => time() + 600, 'minutes' => 30, 'reason' => 'Deploy' ) );"]], "editor": "{post}", "steps": [{"waitFor": ".components-notice:has-text(\"read-only in\")"}], "include": [".components-notice.is-warning"], "cleanup": [["option", "delete", "axle_read_only_mode_plans"], ["post", "delete", "{post}", "--force"]]},
-    {"name": "Tools > Read-Only Mode, the freeze form with Smoke Test active", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": "#aro-until-green:not([disabled])"}], "cleanup": [["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
-    {"name": "Tools > Read-Only Mode, the freeze form with Smoke Test missing (option greyed out)", "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": "#aro-until-green[disabled]"}]},
-    {"name": "Tools > Read-Only Mode, frozen and waiting for the smoke test", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"], ["axle-read-only-mode", "on", "--until-green", "--reason=Release night"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".aro-status.is-green-waiting"}], "cleanup": [["axle-read-only-mode", "off"], ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
-    {"name": "Tools > Read-Only Mode, frozen after a red smoke test", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"], ["axle-read-only-mode", "on", "--until-green", "--reason=Release night"], ["eval", "do_action( 'axle_smoke_test_run_finished', array( 'id' => 7, 'verdict' => 'red', 'source' => 'axle-read-only-mode', 'finished' => time() ) );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".aro-status.is-green-failed"}], "cleanup": [["axle-read-only-mode", "off"], ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
+    {"name": "Tools > Read-Only Mode > Planned, nothing planned", "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=plans", "steps": [{"waitFor": ".axle-rom-plans .axle-empty"}]},
+    {"name": "Tools > Read-Only Mode > Planned, a weekly plan with the cancel step open", "setup": [["axle-read-only-mode", "plan", "--start=2031-01-05 02:00", "--minutes=45", "--scope=content", "--days=mon,thu", "--reason=Release night", "--lead=20"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=plans", "steps": [{"click": ".axle-rom-cancel summary"}, {"waitFor": ".axle-rom-cancel .axle-confirm"}], "cleanup": [["option", "delete", "axle_read_only_mode_plans"]]},
+    {"name": "Tools > Read-Only Mode > Planned, changing a plan", "setup": [{"wp": ["eval", "$p = AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->planner()->save( array( 'start' => time() + 30 * DAY_IN_SECONDS, 'minutes' => 45, 'days' => array( 1 ), 'reason' => 'Release night' ) ); echo $p['id'];"], "save": "plan"}], "url": "/wp-admin/tools.php?page=axle-read-only-mode&tab=plans&edit={plan}", "steps": [{"waitFor": "#axle-rom-plan-form .axle-card__title:has-text(\"Change the planned freeze\")"}], "cleanup": [["option", "delete", "axle_read_only_mode_plans"]]},
+    {"name": "Tools > Read-Only Mode, freezing while someone is editing asks in place", "setup": [["eval", "$u = username_exists( 'aro-a11y' ); if ( ! $u ) { $u = wp_create_user( 'aro-a11y', wp_generate_password(), 'aro-a11y@example.com' ); } wp_update_user( array( 'ID' => $u, 'display_name' => 'Priya Editor', 'role' => 'editor' ) ); $p = wp_insert_post( array( 'post_title' => 'Spring launch', 'post_status' => 'publish' ) ); update_post_meta( $p, '_edit_lock', time() . ':' . $u ); update_option( 'aro_a11y_posts', array( $p, $u ) );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".axle-rom-check--editing .axle-badge--warning"}, {"click": "#submit"}, {"waitFor": "#axle-rom-freeze-confirm:not([hidden])"}], "include": ["#axle-rom-freeze-confirm"], "cleanup": [["eval", "$ids = (array) get_option( 'aro_a11y_posts' ); wp_delete_post( (int) $ids[0], true ); require_once ABSPATH . 'wp-admin/includes/user.php'; wp_delete_user( (int) $ids[1] ); delete_option( 'aro_a11y_posts' );"]]},
+    {"name": "Dashboard toolbar heads-up before a planned freeze", "setup": [["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->planner()->save( array( 'start' => time() + 600, 'minutes' => 30, 'reason' => 'Deploy' ) );"]], "url": "/wp-admin/index.php", "include": ["#wp-admin-bar-axle-read-only-mode-heads-up"], "steps": [{"waitFor": ".axle-heads-up"}], "cleanup": [["option", "delete", "axle_read_only_mode_plans"]]},
+    {"name": "Block editor heads-up before a planned freeze", "setup": [{"wp": ["post", "create", "--post_title=Heads-up check", "--post_status=publish", "--porcelain"], "save": "post"}, ["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->planner()->save( array( 'start' => time() + 600, 'minutes' => 30, 'reason' => 'Deploy' ) );"]], "editor": "{post}", "steps": [{"waitFor": ".components-notice:has-text(\"read-only in\"), .notices-inline-notices__notice:has-text(\"read-only in\")"}], "include": [".components-notice.is-warning, .notices-inline-notices__notice.is-warning"], "cleanup": [["option", "delete", "axle_read_only_mode_plans"], ["post", "delete", "{post}", "--force"]]},
+    {"name": "Tools > Read-Only Mode, the freeze form with Smoke Test active", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": "#axle-rom-until-green:not([disabled])"}], "cleanup": [["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
+    {"name": "Tools > Read-Only Mode, the freeze form with Smoke Test missing (option greyed out)", "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": "#axle-rom-until-green[disabled]"}]},
+    {"name": "Tools > Read-Only Mode, frozen and waiting for the smoke test", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"], ["axle-read-only-mode", "on", "--until-green", "--reason=Release night"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".axle-rom-status.is-green-waiting"}], "cleanup": [["axle-read-only-mode", "off"], ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
+    {"name": "Tools > Read-Only Mode, frozen after a red smoke test", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"], ["axle-read-only-mode", "on", "--until-green", "--reason=Release night"], ["eval", "do_action( 'axle_smoke_test_run_finished', array( 'id' => 7, 'verdict' => 'red', 'source' => 'axle-read-only-mode', 'finished' => time() ) );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".axle-rom-status.is-green-failed"}], "cleanup": [["axle-read-only-mode", "off"], ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
     {"name": "Tools > Read-Only Mode, the hard limit ended a freeze without a green smoke test", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"], ["axle-read-only-mode", "on", "--until-green"], ["eval", "$s = get_option( 'axle_read_only_mode_state' ); $s['green_deadline'] = time() - 5; update_option( 'axle_read_only_mode_state', $s );"]], "url": "/wp-admin/tools.php?page=axle-read-only-mode", "steps": [{"waitFor": ".notice-warning:not(.update-nag)"}], "cleanup": [["option", "delete", "axle_read_only_mode_history"], ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]},
     {"name": "Dashboard toolbar item while waiting for the smoke test", "setup": [["eval", "wp_mkdir_p( WPMU_PLUGIN_DIR ); copy( WP_PLUGIN_DIR . '/axle-read-only-mode/tests/e2e/fixtures/aro-e2e-smoketest.php', WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' );"], ["axle-read-only-mode", "on", "--until-green"]], "url": "/wp-admin/index.php", "include": ["#wp-admin-bar-axle-read-only-mode"], "cleanup": [["axle-read-only-mode", "off"], ["eval", "@unlink( WPMU_PLUGIN_DIR . '/aro-e2e-smoketest.php' ); delete_option( 'aro_e2e_asks' );"]]}
   ],

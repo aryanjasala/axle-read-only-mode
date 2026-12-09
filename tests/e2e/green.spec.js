@@ -31,7 +31,7 @@ test.describe( 'Freeze until green', () => {
 		await page.goto( PAGE );
 		const box = page.getByLabel( 'The smoke test passes' );
 		await expect( box ).toBeDisabled();
-		await expect( page.locator( '#aro-until-green-help' ) ).toContainText( 'Needs Axle Smoke Test' );
+		await expect( page.locator( '#axle-rom-until-green-help' ) ).toContainText( 'Needs Axle Smoke Test' );
 
 		let failed = false;
 		try {
@@ -49,13 +49,13 @@ test.describe( 'Freeze until green', () => {
 		await page.goto( PAGE );
 		await page.getByLabel( 'Reason' ).fill( 'Release night' );
 		await page.getByLabel( 'The smoke test passes' ).check();
-		await expect( page.locator( '#aro-minutes' ) ).toBeDisabled();
+		await expect( page.locator( '#axle-rom-minutes' ) ).toBeDisabled();
 		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
 
 		// Waiting: the card says so, the run was asked for, and the freeze has no end time.
-		await expect( page.locator( '.aro-status .axle-badge' ).first() ).toHaveText( 'Waiting for the smoke test' );
-		await expect( page.locator( '.aro-green' ) ).toContainText( 'ends by itself when the smoke test passes' );
-		await expect( page.locator( '.aro-green a' ) ).toHaveAttribute( 'href', /page=axle-smoke-test/ );
+		await expect( page.locator( '.axle-rom-status .axle-badge' ).first() ).toHaveText( 'Waiting for the smoke test' );
+		await expect( page.locator( '.axle-rom-green' ) ).toContainText( 'ends by itself when the smoke test passes' );
+		await expect( page.locator( '.axle-rom-green a' ) ).toHaveAttribute( 'href', /page=axle-smoke-test/ );
 		expect( asks() ).toEqual( [ 'axle-read-only-mode' ] );
 		expect( state().until_green ).toBe( true );
 		expect( state().end ).toBe( 0 );
@@ -66,14 +66,14 @@ test.describe( 'Freeze until green', () => {
 		// A run that Smoke Test started for another reason does not end it.
 		finish( 'green', 3, 'wp-update' );
 		await page.reload();
-		await expect( page.locator( '.aro-status .axle-badge' ).first() ).toHaveText( 'Waiting for the smoke test' );
+		await expect( page.locator( '.axle-rom-status .axle-badge' ).first() ).toHaveText( 'Waiting for the smoke test' );
 
 		// Red keeps the freeze and says why.
 		finish( 'red', 4 );
 		await page.reload();
-		await expect( page.locator( '.aro-status .axle-badge' ).first() ).toHaveText( 'Smoke test red' );
-		await expect( page.locator( '.aro-green' ) ).toContainText( 'The last smoke test was red (run 4)' );
-		await expect( page.locator( '.aro-green a' ) ).toHaveAttribute( 'href', /run=4/ );
+		await expect( page.locator( '.axle-rom-status .axle-badge' ).first() ).toHaveText( 'Smoke test red' );
+		await expect( page.locator( '.axle-rom-green' ) ).toContainText( 'The last smoke test was red (run 4)' );
+		await expect( page.locator( '.axle-rom-green a' ) ).toHaveAttribute( 'href', /run=4/ );
 		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode > .ab-item' ) ).toContainText( 'smoke test not green' );
 		expect( state().active ).toBe( true );
 		expect( state().green_run.verdict ).toBe( 'red' );
@@ -81,7 +81,7 @@ test.describe( 'Freeze until green', () => {
 		// Asking again clears the old verdict and waits for the new run.
 		await page.getByRole( 'button', { name: 'Run the smoke test again' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Asked Axle Smoke Test for another run' );
-		await expect( page.locator( '.aro-status .axle-badge' ).first() ).toHaveText( 'Waiting for the smoke test' );
+		await expect( page.locator( '.axle-rom-status .axle-badge' ).first() ).toHaveText( 'Waiting for the smoke test' );
 		expect( asks() ).toHaveLength( 2 );
 
 		// Green ends it.
@@ -89,7 +89,7 @@ test.describe( 'Freeze until green', () => {
 		await page.reload();
 		await expect( page.locator( '.axle-status .axle-badge' ) ).toContainText( 'Not frozen' );
 		expect( state().active ).toBe( false );
-		await expect( page.locator( '.aro-history tbody tr' ).first() ).toContainText( 'Smoke test passed' );
+		await expect( page.locator( '.axle-rom-history tbody tr' ).first() ).toContainText( 'Smoke test passed' );
 		expect( wp( 'axle-read-only-mode', 'status' ) ).toBe( 'Not frozen.' );
 	} );
 
@@ -118,7 +118,7 @@ test.describe( 'Freeze until green', () => {
 		await page.goto( PAGE );
 		await expect( page.locator( '.axle-status .axle-badge' ) ).toContainText( 'Not frozen' );
 		await expect( page.locator( '.notice-warning:not(.update-nag)' ) ).toContainText( 'ended at its hard limit without a green smoke test' );
-		await expect( page.locator( '.aro-history tbody tr' ).first() ).toContainText( 'Hard limit, no green run' );
+		await expect( page.locator( '.axle-rom-history tbody tr' ).first() ).toContainText( 'Hard limit, no green run' );
 		expect( state().active ).toBe( false );
 	} );
 
@@ -135,10 +135,12 @@ test.describe( 'Freeze until green', () => {
 		}
 	} );
 
-	test( 'the ability starts it, reports it and can ask again', async () => {
+	test( 'WP-CLI starts it and asks again, and the status ability reports it', async () => {
 		smokeTestOn();
+		wp( 'axle-read-only-mode', 'on', '--until-green' );
+		wp( 'axle-read-only-mode', 'retest' );
 		const out = JSON.parse(
-			wpEval( 'echo wp_json_encode( AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer() ? ( function () { $a = new AryanX\\Axle\\ReadOnlyMode\\Abilities( AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->state(), AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer(), new AryanX\\Axle\\ReadOnlyMode\\BlockedLog( new AryanX\\Axle\\ReadOnlyMode\\History() ), null, null, AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->green() ); $a->freeze( array( "until_green" => true ) ); $r = $a->retest(); return $r; } )() : null );' )
+			wpEval( 'echo wp_json_encode( ( new AryanX\\Axle\\ReadOnlyMode\\Abilities( AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->state(), new AryanX\\Axle\\ReadOnlyMode\\BlockedLog( new AryanX\\Axle\\ReadOnlyMode\\History() ) ) )->get_status() );' )
 		);
 		expect( out.until_green ).toBe( true );
 		expect( out.green_status ).toBe( 'waiting' );
@@ -165,7 +167,7 @@ test.describe( 'Freeze until green', () => {
 
 	test( 'the deploy-script commands live in the Help tab, not on the Freeze tab', async ( { page } ) => {
 		await page.goto( PAGE );
-		await expect( page.locator( '.aro-cli' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-rom-cli' ) ).toHaveCount( 0 );
 		await page.locator( '#contextual-help-link' ).click();
 		await page.locator( '#tab-link-axle-read-only-mode-cli a' ).click();
 		await expect( page.locator( '#tab-panel-axle-read-only-mode-cli' ) ).toContainText( 'wp axle-read-only-mode on --until-green' );

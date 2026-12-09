@@ -14,6 +14,7 @@ use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
 use AryanX\Axle\ReadOnlyMode\History;
 use AryanX\Axle\ReadOnlyMode\Planner;
+use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 use AryanX\Axle\ReadOnlyMode\Settings;
@@ -154,7 +155,16 @@ final class ToolsPage implements Service {
 			wp_send_json_error( null, 403 );
 		}
 
-		$result = $this->checks->run( self::check_args() );
+		// What the freeze being set up would be: see Checks::context().
+		$result = $this->checks->run(
+			array(
+				'minutes'  => isset( $_GET['minutes'] ) ? absint( $_GET['minutes'] ) : Freezer::default_duration(),
+				'start'    => isset( $_GET['start'] ) ? self::parse_start( sanitize_text_field( wp_unslash( $_GET['start'] ) ) ) : 0,
+				'scope'    => isset( $_GET['freeze_scope'] ) ? sanitize_key( wp_unslash( $_GET['freeze_scope'] ) ) : Scopes::default_scope(),
+				'cron'     => ! empty( $_GET['cron'] ),
+				'visitors' => ! empty( $_GET['visitors'] ),
+			)
+		);
 
 		ob_start();
 		self::render_check_items( $result );
@@ -167,23 +177,6 @@ final class ToolsPage implements Service {
 				'summary' => self::check_summary( $result ),
 			)
 		);
-	}
-
-	/**
-	 * What the freeze being set up would be, read from the request.
-	 *
-	 * @return array See Checks::context().
-	 */
-	private static function check_args(): array {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Verified by check_ajax_referer() in ajax_check().
-		return array(
-			'minutes'  => isset( $_GET['minutes'] ) ? absint( $_GET['minutes'] ) : Freezer::default_duration(),
-			'start'    => isset( $_GET['start'] ) ? self::parse_start( sanitize_text_field( wp_unslash( $_GET['start'] ) ) ) : 0,
-			'scope'    => isset( $_GET['freeze_scope'] ) ? sanitize_key( wp_unslash( $_GET['freeze_scope'] ) ) : Scopes::default_scope(),
-			'cron'     => ! empty( $_GET['cron'] ),
-			'visitors' => ! empty( $_GET['visitors'] ),
-		);
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 	}
 
 	/**
@@ -402,7 +395,7 @@ final class ToolsPage implements Service {
 			$badge = array( 'neutral', __( 'Not frozen', 'axle-read-only-mode' ) );
 		}
 		?>
-		<div class="wrap axle-ui aro-page">
+		<div class="wrap axle-ui axle-rom-page">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Read-Only Mode', 'axle-read-only-mode' ); ?></h1>
 			<span class="axle-status"><?php self::badge( $badge[0], $badge[1] ); ?></span>
 			<hr class="wp-header-end">
@@ -477,9 +470,9 @@ final class ToolsPage implements Service {
 			return;
 		}
 		?>
-		<section class="axle-card aro-start" aria-labelledby="aro-start-title">
+		<section class="axle-card axle-rom-start" aria-labelledby="axle-rom-start-title">
 			<div class="axle-card__head">
-				<h2 class="axle-card__title" id="aro-start-title"><?php esc_html_e( 'Get started', 'axle-read-only-mode' ); ?></h2>
+				<h2 class="axle-card__title" id="axle-rom-start-title"><?php esc_html_e( 'Get started', 'axle-read-only-mode' ); ?></h2>
 				<?php Forms::button( admin_url( 'admin-post.php' ), self::ACTION, 'dismiss_start', __( 'Dismiss this card', 'axle-read-only-mode' ), 'link' ); ?>
 			</div>
 			<ol class="axle-steps">
@@ -524,7 +517,7 @@ final class ToolsPage implements Service {
 		$this->render_green_timeout_notice();
 
 		if ( $this->state->forced_by_constant() ) {
-			printf( '<div class="notice notice-warning inline"><p>%s</p></div>', esc_html__( 'The site is frozen by the AXLE_READ_ONLY_MODE constant in wp-config.php. Remove it to unfreeze.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-warning inline is-dismissible"><p>%s</p></div>', esc_html__( 'The site is frozen by the AXLE_READ_ONLY_MODE constant in wp-config.php. Remove it to unfreeze.', 'axle-read-only-mode' ) );
 		} else {
 			if ( $this->state->network_applies() ) {
 				$this->render_network();
@@ -558,7 +551,7 @@ final class ToolsPage implements Service {
 		}
 
 		printf(
-			'<div class="notice notice-warning"><p>%1$s <a href="%2$s">%3$s</a></p></div>',
+			'<div class="notice notice-warning is-dismissible"><p>%1$s <a href="%2$s">%3$s</a></p></div>',
 			esc_html__( 'The last freeze ended at its hard limit without a green smoke test. Saving works again. Check the site before you trust it.', 'axle-read-only-mode' ),
 			esc_url( Green::smoke_test_url( (int) ( $latest['run'] ?? 0 ) ) ),
 			esc_html__( 'See the smoke test', 'axle-read-only-mode' )
@@ -581,8 +574,7 @@ final class ToolsPage implements Service {
 	 * @return string
 	 */
 	public static function current_tab(): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value.
-		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		$tab = Request::key( 'tab' );
 
 		return in_array( $tab, array( 'settings', 'plans' ), true ) ? $tab : 'freeze';
 	}
@@ -602,7 +594,11 @@ final class ToolsPage implements Service {
 		?>
 		<nav class="nav-tab-wrapper wp-clearfix" aria-label="<?php esc_attr_e( 'Read-Only Mode sections', 'axle-read-only-mode' ); ?>">
 			<?php foreach ( $tabs as $tab => $label ) : ?>
-				<a class="nav-tab<?php echo $tab === $current ? ' nav-tab-active' : ''; ?>" href="<?php echo esc_url( 'freeze' === $tab ? $url : add_query_arg( 'tab', $tab, $url ) ); ?>"<?php echo $tab === $current ? ' aria-current="page"' : ''; ?>><?php echo esc_html( $label ); ?></a>
+				<?php if ( $tab === $current ) : ?>
+					<a class="nav-tab nav-tab-active" href="<?php echo esc_url( 'freeze' === $tab ? $url : add_query_arg( 'tab', $tab, $url ) ); ?>" aria-current="page"><?php echo esc_html( $label ); ?></a>
+				<?php else : ?>
+					<a class="nav-tab" href="<?php echo esc_url( 'freeze' === $tab ? $url : add_query_arg( 'tab', $tab, $url ) ); ?>"><?php echo esc_html( $label ); ?></a>
+				<?php endif; ?>
 			<?php endforeach; ?>
 		</nav>
 		<?php
@@ -623,7 +619,7 @@ final class ToolsPage implements Service {
 	 *
 	 * @param int    $timestamp Unix time.
 	 * @param string $format    Not used. Kept for callers that pass one: the exact time is always in the title.
-	 * @return string HTML, already escaped.
+	 * @return string HTML. Print it through wp_kses() with Html::allowed().
 	 */
 	public static function time_tag( int $timestamp, string $format = '' ): string {
 		return AxleUi::relative_time( $timestamp );
@@ -641,11 +637,11 @@ final class ToolsPage implements Service {
 		}
 		?>
 		<div class="axle-stats">
-			<div class="axle-stat <?php echo $blocked ? 'axle-stat--error' : 'axle-stat--good'; ?>">
+			<div class="axle-stat <?php echo esc_attr( $blocked ? 'axle-stat--error' : 'axle-stat--good' ); ?>">
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( $blocked ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'attempts blocked', 'axle-read-only-mode' ); ?></span>
 			</div>
-			<div class="axle-stat <?php echo $allowed ? 'axle-stat--good' : ''; ?>">
+			<div class="axle-stat <?php echo esc_attr( $allowed ? 'axle-stat--good' : '' ); ?>">
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( $allowed ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'requests allowed through', 'axle-read-only-mode' ); ?></span>
 			</div>
@@ -659,11 +655,11 @@ final class ToolsPage implements Service {
 	private function render_network(): void {
 		$state = $this->state->all();
 		?>
-		<section class="axle-card aro-network">
+		<section class="axle-card axle-rom-network">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'The network froze this site', 'axle-read-only-mode' ); ?></h2>
 				<?php if ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info aro-countdown" role="timer" data-aro-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-aro-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -672,7 +668,7 @@ final class ToolsPage implements Service {
 				<?php endif; ?>
 			</div>
 			<?php if ( '' !== $state['reason'] ) : ?>
-				<p class="aro-reason"><?php echo esc_html( $state['reason'] ); ?></p>
+				<p class="axle-rom-reason"><?php echo esc_html( $state['reason'] ); ?></p>
 			<?php endif; ?>
 			<p>
 				<?php
@@ -698,7 +694,7 @@ final class ToolsPage implements Service {
 		$green  = $this->state->green_status();
 		$run    = (array) $state['green_run'];
 		?>
-		<section class="axle-card aro-status<?php echo '' !== $green ? ' is-green-' . esc_attr( $green ) : ''; ?>">
+		<section class="<?php echo esc_attr( 'axle-card axle-rom-status' . ( '' !== $green ? ' is-green-' . $green : '' ) ); ?>">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'The site is frozen', 'axle-read-only-mode' ); ?></h2>
 				<?php if ( 'waiting' === $green ) : ?>
@@ -713,7 +709,7 @@ final class ToolsPage implements Service {
 					);
 					?>
 				<?php elseif ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info aro-countdown" role="timer" data-aro-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-aro-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -723,16 +719,16 @@ final class ToolsPage implements Service {
 			</div>
 
 			<?php if ( '' !== $state['reason'] ) : ?>
-				<p class="aro-reason"><?php echo esc_html( $state['reason'] ); ?></p>
+				<p class="axle-rom-reason"><?php echo esc_html( $state['reason'] ); ?></p>
 			<?php endif; ?>
 
 			<?php if ( 'waiting' === $green ) : ?>
-				<p class="aro-green" role="status">
+				<p class="axle-rom-green" role="status">
 					<?php esc_html_e( 'The freeze ends by itself when the smoke test passes.', 'axle-read-only-mode' ); ?>
 					<a href="<?php echo esc_url( Green::smoke_test_url() ); ?>"><?php esc_html_e( 'See the smoke test run', 'axle-read-only-mode' ); ?></a>
 				</p>
 			<?php elseif ( 'failed' === $green ) : ?>
-				<p class="aro-green" role="status">
+				<p class="axle-rom-green" role="status">
 					<?php
 					printf(
 						/* translators: 1: smoke test verdict, red or amber, 2: run number. */
@@ -753,9 +749,9 @@ final class ToolsPage implements Service {
 					printf(
 						/* translators: 1: start time, such as "5 minutes ago", 2: user name. */
 						esc_html__( '%1$s by %2$s', 'axle-read-only-mode' ),
-						AxleUi::relative_time( (int) $state['start'] ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi.
+						wp_kses( AxleUi::relative_time( (int) $state['start'] ), Html::allowed() ),
 						esc_html( $by ? $by->display_name : __( 'WP-CLI', 'axle-read-only-mode' ) )
-					); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Every part is escaped.
+					);
 					?>
 				</dd>
 				<dt><?php esc_html_e( 'Ends', 'axle-read-only-mode' ); ?></dt>
@@ -765,10 +761,10 @@ final class ToolsPage implements Service {
 						printf(
 							/* translators: %s: the hard limit, such as "in 2 hours". */
 							esc_html__( 'When the smoke test passes, and at the latest %s', 'axle-read-only-mode' ),
-							AxleUi::relative_time( (int) $state['green_deadline'] ) // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi.
+							wp_kses( AxleUi::relative_time( (int) $state['green_deadline'] ), Html::allowed() )
 						);
 					} else {
-						echo AxleUi::relative_time( (int) $state['end'], __( 'No end time: lasts until you unfreeze', 'axle-read-only-mode' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi.
+						echo wp_kses( AxleUi::relative_time( (int) $state['end'], __( 'No end time: lasts until you unfreeze', 'axle-read-only-mode' ) ), Html::allowed() );
 					}
 					?>
 				</dd>
@@ -808,7 +804,7 @@ final class ToolsPage implements Service {
 	private function render_scheduled(): void {
 		$state = $this->state->own();
 		?>
-		<section class="axle-card aro-status is-scheduled">
+		<section class="axle-card axle-rom-status is-scheduled">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title">
 					<?php
@@ -818,14 +814,14 @@ final class ToolsPage implements Service {
 				<?php self::badge( 'info', __( 'Scheduled', 'axle-read-only-mode' ) ); ?>
 			</div>
 			<?php if ( '' !== $state['reason'] ) : ?>
-				<p class="aro-reason"><?php echo esc_html( $state['reason'] ); ?></p>
+				<p class="axle-rom-reason"><?php echo esc_html( $state['reason'] ); ?></p>
 			<?php endif; ?>
 			<p>
 				<?php
 				printf(
 					/* translators: %s: when the freeze starts, such as "in 2 hours". */
 					esc_html__( 'Starts %s.', 'axle-read-only-mode' ),
-					AxleUi::relative_time( (int) $state['start'] ) // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi.
+					wp_kses( AxleUi::relative_time( (int) $state['start'] ), Html::allowed() )
 				);
 				echo ' ';
 				/* translators: %s: scope of the freeze, e.g. "Content only". */
@@ -887,13 +883,13 @@ final class ToolsPage implements Service {
 			)
 		);
 		?>
-		<section class="axle-card aro-before" data-aro-confirm="<?php echo esc_attr( self::confirm_message( $result['editing'] ) ); ?>">
+		<section class="axle-card axle-rom-before" data-axle-rom-confirm="<?php echo esc_attr( self::confirm_message( $result['editing'] ) ); ?>">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'Before you freeze', 'axle-read-only-mode' ); ?></h2>
-				<span class="spinner aro-before__spinner"></span>
+				<span class="spinner axle-rom-before__spinner"></span>
 			</div>
 			<p class="axle-muted"><?php esc_html_e( 'What a freeze with the choices below would interrupt right now. This only informs you: it never stops a freeze. It updates when you change the length, start or scope.', 'axle-read-only-mode' ); ?></p>
-			<div class="aro-before__body" aria-live="polite">
+			<div class="axle-rom-before__body" aria-live="polite">
 				<?php self::render_check_items( $result ); ?>
 			</div>
 		</section>
@@ -907,17 +903,17 @@ final class ToolsPage implements Service {
 	 */
 	public static function render_check_items( array $result ): void {
 		?>
-		<ul class="aro-checks">
+		<ul class="axle-rom-checks">
 			<?php foreach ( $result['items'] as $item ) : ?>
-				<li class="aro-check aro-check--<?php echo esc_attr( $item['id'] ); ?>">
+				<li class="axle-rom-check axle-rom-check--<?php echo esc_attr( $item['id'] ); ?>">
 					<?php self::badge( $item['tone'], $item['word'] ); ?>
-					<div class="aro-check__text">
+					<div class="axle-rom-check__text">
 						<strong><?php echo esc_html( $item['title'] ); ?></strong>
 						<?php if ( '' !== $item['detail'] ) : ?>
 							<span class="axle-muted"><?php echo esc_html( $item['detail'] ); ?></span>
 						<?php endif; ?>
 						<?php if ( $item['rows'] ) : ?>
-							<ul class="aro-check__rows">
+							<ul class="axle-rom-check__rows">
 								<?php foreach ( $item['rows'] as $row ) : ?>
 									<li><?php echo esc_html( $row ); ?></li>
 								<?php endforeach; ?>
@@ -948,7 +944,7 @@ final class ToolsPage implements Service {
 		}
 
 		?>
-		<section class="axle-card aro-blocked">
+		<section class="axle-card axle-rom-blocked">
 			<div class="axle-card__head">
 				<h2 class="axle-card__title">
 					<?php
@@ -980,7 +976,7 @@ final class ToolsPage implements Service {
 					<tbody>
 						<?php foreach ( $entries as $entry ) : ?>
 							<tr>
-								<td><?php echo self::time_tag( (int) $entry['time'], get_option( 'time_format' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in time_tag(). ?></td>
+								<td><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?></td>
 								<td><?php echo esc_html( '' !== BlockedLog::who( $entry ) ? BlockedLog::who( $entry ) : __( 'Visitor', 'axle-read-only-mode' ) ); ?></td>
 								<td><?php echo esc_html( self::source_label( (string) $entry['source'] ) ); ?></td>
 								<td><?php echo esc_html( isset( $entry['area'] ) ? Scopes::area_label( (string) $entry['area'] ) : '-' ); ?></td>
@@ -1042,7 +1038,7 @@ final class ToolsPage implements Service {
 			'green_timeout' => __( 'Hard limit, no green run', 'axle-read-only-mode' ),
 		);
 		?>
-		<section class="axle-card aro-history">
+		<section class="axle-card axle-rom-history">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Recent freezes', 'axle-read-only-mode' ); ?></h2>
 			<?php if ( ! $entries ) : ?>
 				<div class="axle-empty">
@@ -1067,7 +1063,7 @@ final class ToolsPage implements Service {
 							<?php $by = get_userdata( (int) $entry['by'] ); ?>
 							<tr>
 								<td>
-									<?php echo AxleUi::relative_time( (int) $entry['start'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi. ?><br>
+									<?php echo wp_kses( AxleUi::relative_time( (int) $entry['start'] ), Html::allowed() ); ?><br>
 									<span class="axle-muted"><?php echo esc_html( $by ? $by->display_name : ( BlockedLog::ERASED === (int) $entry['by'] ? __( '(removed)', 'axle-read-only-mode' ) : __( 'WP-CLI', 'axle-read-only-mode' ) ) ); ?></span>
 								</td>
 								<td><?php echo esc_html( human_time_diff( (int) $entry['start'], (int) $entry['end'] ) ); ?></td>
@@ -1101,8 +1097,7 @@ final class ToolsPage implements Service {
 	 * Prints the result of the last action.
 	 */
 	private function render_notices(): void {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
-		$done     = isset( $_GET['aro_done'] ) ? sanitize_key( wp_unslash( $_GET['aro_done'] ) ) : '';
+		$done     = Request::key( 'axle_rom_done' );
 		$messages = array(
 			'frozen'    => __( 'The site is frozen.', 'axle-read-only-mode' ),
 			'scheduled' => __( 'Freeze scheduled.', 'axle-read-only-mode' ),
@@ -1113,17 +1108,15 @@ final class ToolsPage implements Service {
 			'added'     => __( 'Entry added to the allow-list.', 'axle-read-only-mode' ),
 		);
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
-		$editing = isset( $_GET['aro_editing'] ) ? absint( $_GET['aro_editing'] ) : 0;
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
-		$error    = isset( $_GET['aro_error'] ) ? sanitize_key( wp_unslash( $_GET['aro_error'] ) ) : '';
+		$editing  = Request::int( 'axle_rom_editing' );
+		$error    = Request::key( 'axle_rom_error' );
 		$plan_say = PlansView::messages();
 
 		if ( 'no_smoke_test' === $error ) {
-			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html__( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ) );
 		}
 		if ( isset( $plan_say['error'][ $error ] ) ) {
-			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html( $plan_say['error'][ $error ] ) );
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $plan_say['error'][ $error ] ) );
 		}
 		if ( isset( $plan_say['done'][ $done ] ) ) {
 			printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html( $plan_say['done'][ $done ] ) );
@@ -1140,7 +1133,7 @@ final class ToolsPage implements Service {
 		} elseif ( 'saved_with_errors' === $done ) {
 			printf( '<div class="notice notice-warning is-dismissible"><p>%s</p></div>', esc_html__( 'Settings saved, except the lines listed below.', 'axle-read-only-mode' ) );
 		} elseif ( 'add_failed' === $done ) {
-			printf( '<div class="notice notice-error"><p>%s</p></div>', esc_html__( 'That entry could not be added.', 'axle-read-only-mode' ) );
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'That entry could not be added.', 'axle-read-only-mode' ) );
 		}
 	}
 
@@ -1175,11 +1168,11 @@ final class ToolsPage implements Service {
 	 * Handles the freeze form, buttons and admin bar links.
 	 */
 	public function handle_action(): void {
+		check_admin_referer( self::ACTION );
+
 		if ( ! current_user_can( self::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to freeze this site.', 'axle-read-only-mode' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$task    = isset( $_REQUEST['task'] ) ? sanitize_key( wp_unslash( $_REQUEST['task'] ) ) : '';
 		$minutes = isset( $_REQUEST['minutes'] ) ? absint( $_REQUEST['minutes'] ) : 0;
@@ -1191,7 +1184,7 @@ final class ToolsPage implements Service {
 		switch ( $task ) {
 			case 'save_settings':
 			case 'add_allow':
-				$done = SettingsView::handle( $this->settings );
+				$done = SettingsView::handle( $this->settings, self::ACTION );
 				$tab  = 'settings';
 				break;
 
@@ -1199,7 +1192,7 @@ final class ToolsPage implements Service {
 			case 'plan_cancel':
 				$tab = 'plans';
 				if ( $this->planner ) {
-					$result = PlansView::handle( $this->planner, $task );
+					$result = PlansView::handle( $this->planner, $task, self::ACTION );
 					$done   = $result['done'];
 					$error  = $result['error'];
 				}
@@ -1242,7 +1235,7 @@ final class ToolsPage implements Service {
 				}
 
 				$start = 0;
-				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === $_POST['when'] ) {
+				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) ) {
 					$start = self::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) );
 				}
 
@@ -1268,9 +1261,9 @@ final class ToolsPage implements Service {
 			$back ? $back : add_query_arg(
 				array_filter(
 					array(
-						'aro_done'    => $done,
-						'aro_error'   => $error,
-						'aro_editing' => $editing,
+						'axle_rom_done'    => $done,
+						'axle_rom_error'   => $error,
+						'axle_rom_editing' => $editing,
 					) 
 				),
 				self::page_url( $tab ) 

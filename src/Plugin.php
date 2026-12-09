@@ -9,7 +9,6 @@ namespace AryanX\Axle\ReadOnlyMode;
 
 use AryanX\Axle\ReadOnlyMode\Admin\AdminBar;
 use AryanX\Axle\ReadOnlyMode\Admin\NetworkPage;
-use AryanX\Axle\ReadOnlyMode\Admin\Notice;
 use AryanX\Axle\ReadOnlyMode\Admin\ToolsPage;
 use AryanX\Axle\ReadOnlyMode\Cli\Command;
 use AryanX\Axle\ReadOnlyMode\Editor\EditorLock;
@@ -246,7 +245,7 @@ final class Plugin {
 			new AdminBar( $this->state ),
 			new EditorLock( $this->state, $heads_up ),
 			$heads_up,
-			new Abilities( $this->state, $this->freezer, $this->log, $this->checks, $this->planner, $this->green ),
+			new Abilities( $this->state, $this->log, $this->planner ),
 			new SiteHealth( $this->state, $this->network, $this->settings, $this->planner ),
 		);
 
@@ -260,7 +259,6 @@ final class Plugin {
 			$services = array_merge(
 				$services,
 				array(
-					new Notice( $this->state ),
 					new AdminGuard( $blocker ),
 					new RestGuard( $blocker ),
 					new FrontEndGuard( $blocker ),

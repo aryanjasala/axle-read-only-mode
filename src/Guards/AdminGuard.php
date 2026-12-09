@@ -9,6 +9,7 @@ namespace AryanX\Axle\ReadOnlyMode\Guards;
 
 use AryanX\Axle\ReadOnlyMode\Admin\NetworkPage;
 use AryanX\Axle\ReadOnlyMode\Admin\ToolsPage;
+use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 
@@ -88,8 +89,8 @@ final class AdminGuard implements Service {
 			return;
 		}
 
-		// phpcs:disable WordPress.Security.NonceVerification -- Nothing is processed; the request is only inspected to decide whether to block it.
-		$action = isset( $_REQUEST['action'] ) ? sanitize_key( wp_unslash( $_REQUEST['action'] ) ) : '';
+		// Nothing is processed: the request is only looked at, to decide whether to block it.
+		$action = Request::field_key( 'action' );
 
 		if ( wp_doing_ajax() ) {
 			$this->guard_ajax( $action );
@@ -111,13 +112,13 @@ final class AdminGuard implements Service {
 			return;
 		}
 
-		if ( 'POST' === Blocker::method() || isset( $_GET['_wpnonce'] ) || isset( $_GET['_ajax_nonce'] ) || in_array( $pagenow, $this->writing_screens(), true ) ) {
+		if ( 'POST' === Blocker::method() || Request::has( '_wpnonce' ) || Request::has( '_ajax_nonce' ) || in_array( $pagenow, $this->writing_screens(), true ) ) {
 			$area = Scopes::admin_area(
 				(string) $pagenow,
 				$action,
-				isset( $_REQUEST['page'] ) ? sanitize_key( wp_unslash( $_REQUEST['page'] ) ) : '',
+				Request::field_key( 'page' ),
 				is_network_admin(),
-				isset( $_POST['option_page'] )
+				'POST' === Blocker::method() && Request::has_field( 'option_page' )
 			);
 
 			// A freeze that does not cover this area leaves the request alone, and does not log it.
@@ -125,7 +126,6 @@ final class AdminGuard implements Service {
 				$this->blocker->stop( Blocker::method() . ' ' . Blocker::uri(), 'admin', $area );
 			}
 		}
-		// phpcs:enable WordPress.Security.NonceVerification
 	}
 
 	/**

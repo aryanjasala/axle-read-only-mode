@@ -9,6 +9,7 @@ namespace AryanX\Axle\ReadOnlyMode\Admin;
 
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Planner;
+use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 
 defined( 'ABSPATH' ) || exit;
@@ -72,19 +73,18 @@ final class PlansView {
 	 * @param ?callable $extra_rows Prints extra form rows, such as which sites.
 	 */
 	public static function render( Planner $planner, string $post_url, string $action, string $page_url, string $intro, ?callable $extra_rows = null ): void {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value that picks which plan to show in the form.
-		$edit_id = isset( $_GET['edit'] ) ? sanitize_key( wp_unslash( $_GET['edit'] ) ) : '';
+		$edit_id = Request::key( 'edit' );
 		$editing = '' !== $edit_id ? $planner->get( $edit_id ) : null;
 		$plans   = $planner->all();
 		?>
 		<p class="axle-intro"><?php echo esc_html( $intro ); ?></p>
 
-		<section class="axle-card aro-plans" aria-labelledby="aro-plans-title">
-			<h2 class="axle-card__title" id="aro-plans-title"><?php esc_html_e( 'Planned freezes', 'axle-read-only-mode' ); ?></h2>
+		<section class="axle-card axle-rom-plans" aria-labelledby="axle-rom-plans-title">
+			<h2 class="axle-card__title" id="axle-rom-plans-title"><?php esc_html_e( 'Planned freezes', 'axle-read-only-mode' ); ?></h2>
 			<?php if ( ! $plans ) : ?>
 				<div class="axle-empty">
 					<p><?php esc_html_e( 'Nothing is planned. A planned freeze starts by itself at the time you choose, and everyone who is writing gets a countdown first. Use it for a deploy window, once or every week.', 'axle-read-only-mode' ); ?></p>
-					<a class="button" href="#aro-plan-form"><?php esc_html_e( 'Plan a freeze', 'axle-read-only-mode' ); ?></a>
+					<a class="button" href="#axle-rom-plan-form"><?php esc_html_e( 'Plan a freeze', 'axle-read-only-mode' ); ?></a>
 				</div>
 			<?php else : ?>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Planned freezes', 'axle-read-only-mode' ); ?>">
@@ -102,13 +102,17 @@ final class PlansView {
 						<tbody>
 							<?php foreach ( $plans as $plan ) : ?>
 								<tr>
-									<td><?php echo AxleUi::relative_time( (int) $plan['start'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in AxleUi. ?></td>
+									<td><?php echo wp_kses( AxleUi::relative_time( (int) $plan['start'] ), Html::allowed() ); ?></td>
 									<td><?php echo esc_html( self::repeat_label( $plan ) ); ?></td>
 									<td><?php echo esc_html( ToolsPage::duration_label( (int) $plan['minutes'] ) ); ?></td>
 									<td><?php echo esc_html( Scopes::label( (string) $plan['area'] ) ); ?></td>
-									<td><?php echo '' !== $plan['reason'] ? esc_html( $plan['reason'] ) : '<span class="axle-muted">' . esc_html__( 'None', 'axle-read-only-mode' ) . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Both branches are escaped. ?></td>
+									<?php if ( '' !== $plan['reason'] ) : ?>
+										<td><?php echo esc_html( $plan['reason'] ); ?></td>
+									<?php else : ?>
+										<td><span class="axle-muted"><?php esc_html_e( 'None', 'axle-read-only-mode' ); ?></span></td>
+									<?php endif; ?>
 									<td>
-										<a class="button button-small" href="<?php echo esc_url( add_query_arg( 'edit', $plan['id'], $page_url ) . '#aro-plan-form' ); ?>">
+										<a class="button button-small" href="<?php echo esc_url( add_query_arg( 'edit', $plan['id'], $page_url ) . '#axle-rom-plan-form' ); ?>">
 											<?php esc_html_e( 'Edit', 'axle-read-only-mode' ); ?>
 											<span class="screen-reader-text">
 												<?php
@@ -117,10 +121,10 @@ final class PlansView {
 												?>
 											</span>
 										</a>
-										<details class="aro-cancel">
+										<details class="axle-rom-cancel">
 											<summary class="button button-small"><?php esc_html_e( 'Cancel', 'axle-read-only-mode' ); ?></summary>
-											<div class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="aro-cancel-<?php echo esc_attr( $plan['id'] ); ?>">
-												<p id="aro-cancel-<?php echo esc_attr( $plan['id'] ); ?>">
+											<div class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="axle-rom-cancel-<?php echo esc_attr( $plan['id'] ); ?>">
+												<p id="axle-rom-cancel-<?php echo esc_attr( $plan['id'] ); ?>">
 													<?php
 													echo esc_html(
 														$plan['days']
@@ -164,7 +168,7 @@ final class PlansView {
 		$days    = (array) ( $plan['days'] ?? array() );
 		$title   = $plan ? __( 'Change the planned freeze', 'axle-read-only-mode' ) : __( 'Plan a freeze', 'axle-read-only-mode' );
 		?>
-		<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="axle-card aro-form" id="aro-plan-form">
+		<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="axle-card axle-rom-form" id="axle-rom-plan-form">
 			<h2 class="axle-card__title"><?php echo esc_html( $title ); ?></h2>
 			<?php wp_nonce_field( $action ); ?>
 			<input type="hidden" name="action" value="<?php echo esc_attr( $action ); ?>">
@@ -172,9 +176,9 @@ final class PlansView {
 			<input type="hidden" name="plan" value="<?php echo esc_attr( (string) ( $plan['id'] ?? '' ) ); ?>">
 			<table class="form-table" role="presentation">
 				<tr>
-					<th scope="row"><label for="aro-plan-start"><?php esc_html_e( 'Starts at', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-plan-start"><?php esc_html_e( 'Starts at', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<input type="datetime-local" id="aro-plan-start" name="start" value="<?php echo esc_attr( $start ); ?>" required>
+						<input type="datetime-local" id="axle-rom-plan-start" name="start" value="<?php echo esc_attr( $start ); ?>" required>
 						<p class="description">
 							<?php
 							/* translators: %s: site time zone. */
@@ -184,9 +188,9 @@ final class PlansView {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="aro-plan-minutes"><?php esc_html_e( 'Length', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-plan-minutes"><?php esc_html_e( 'Length', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<select id="aro-plan-minutes" name="minutes">
+						<select id="axle-rom-plan-minutes" name="minutes">
 							<?php foreach ( array_unique( array_merge( Freezer::durations(), array( $minutes ) ) ) as $option ) : ?>
 								<option value="<?php echo esc_attr( (string) $option ); ?>" <?php selected( $minutes, $option ); ?>><?php echo esc_html( ToolsPage::duration_label( (int) $option ) ); ?></option>
 							<?php endforeach; ?>
@@ -196,10 +200,10 @@ final class PlansView {
 				<tr>
 					<th scope="row"><?php esc_html_e( 'Freeze', 'axle-read-only-mode' ); ?></th>
 					<td>
-						<fieldset class="aro-scopes">
+						<fieldset class="axle-rom-scopes">
 							<legend class="screen-reader-text"><?php esc_html_e( 'What to freeze', 'axle-read-only-mode' ); ?></legend>
 							<?php foreach ( Scopes::all() as $slug => $scope ) : ?>
-								<label class="aro-scope">
+								<label class="axle-rom-scope">
 									<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" <?php checked( $area, $slug ); ?>>
 									<strong><?php echo esc_html( $scope['label'] ); ?></strong>
 									<span class="description"><?php echo esc_html( $scope['description'] ); ?></span>
@@ -214,23 +218,23 @@ final class PlansView {
 						<fieldset>
 							<legend class="screen-reader-text"><?php esc_html_e( 'Repeat every week on', 'axle-read-only-mode' ); ?></legend>
 							<?php foreach ( self::weekdays() as $day => $name ) : ?>
-								<label class="aro-day"><input type="checkbox" name="days[]" value="<?php echo esc_attr( (string) $day ); ?>" <?php checked( in_array( $day, $days, true ) ); ?>> <?php echo esc_html( $name ); ?></label>
+								<label class="axle-rom-day"><input type="checkbox" name="days[]" value="<?php echo esc_attr( (string) $day ); ?>" <?php checked( in_array( $day, $days, true ) ); ?>> <?php echo esc_html( $name ); ?></label>
 							<?php endforeach; ?>
 							<p class="description"><?php esc_html_e( 'Tick days to repeat every week at the same time, for a regular deploy window. Leave them empty to freeze once.', 'axle-read-only-mode' ); ?></p>
 						</fieldset>
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="aro-plan-reason"><?php esc_html_e( 'Reason', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-plan-reason"><?php esc_html_e( 'Reason', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<input type="text" class="regular-text" id="aro-plan-reason" name="reason" value="<?php echo esc_attr( (string) ( $plan['reason'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Release night', 'axle-read-only-mode' ); ?>">
+						<input type="text" class="regular-text" id="axle-rom-plan-reason" name="reason" value="<?php echo esc_attr( (string) ( $plan['reason'] ?? '' ) ); ?>" placeholder="<?php esc_attr_e( 'Release night', 'axle-read-only-mode' ); ?>">
 						<p class="description"><?php esc_html_e( 'Shown in the countdown and to anyone who tries to save during the freeze.', 'axle-read-only-mode' ); ?></p>
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="aro-plan-lead"><?php esc_html_e( 'Heads-up', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-plan-lead"><?php esc_html_e( 'Heads-up', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<input type="number" id="aro-plan-lead" name="lead" class="small-text" min="1" max="1440" value="<?php echo esc_attr( ! empty( $plan['lead'] ) ? (string) $plan['lead'] : '' ); ?>" placeholder="<?php echo esc_attr( (string) Planner::lead_minutes() ); ?>">
+						<input type="number" id="axle-rom-plan-lead" name="lead" class="small-text" min="1" max="1440" value="<?php echo esc_attr( ! empty( $plan['lead'] ) ? (string) $plan['lead'] : '' ); ?>" placeholder="<?php echo esc_attr( (string) Planner::lead_minutes() ); ?>">
 						<?php esc_html_e( 'minutes before it starts', 'axle-read-only-mode' ); ?>
 						<p class="description"><?php esc_html_e( 'From then on, everyone who is writing sees a countdown in wp-admin and in the block editor. Leave empty for the default.', 'axle-read-only-mode' ); ?></p>
 						<p><label><input type="checkbox" name="email" value="1" <?php checked( ! empty( $plan['email'] ) ); ?>> <?php esc_html_e( 'Also email people who have a post open when the heads-up starts', 'axle-read-only-mode' ); ?></label></p>
@@ -266,14 +270,17 @@ final class PlansView {
 	/**
 	 * Saves or cancels a plan from a posted form.
 	 *
-	 * The caller has checked the capability and the nonce.
+	 * The caller has checked the capability. The nonce is checked here too,
+	 * before anything is read from the form.
 	 *
 	 * @param Planner $planner The list.
 	 * @param string  $task    plan_save or plan_cancel.
+	 * @param string  $action  Action name, also the nonce action.
 	 * @return array{done: string, error: string} Result codes for the redirect.
 	 */
-	public static function handle( Planner $planner, string $task ): array {
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Verified by check_admin_referer() in the caller.
+	public static function handle( Planner $planner, string $task, string $action ): array {
+		check_admin_referer( $action );
+
 		$id = isset( $_POST['plan'] ) ? sanitize_key( wp_unslash( $_POST['plan'] ) ) : '';
 
 		if ( 'plan_cancel' === $task ) {
@@ -286,7 +293,7 @@ final class PlansView {
 			);
 		}
 
-		$scope = isset( $_POST['scope'] ) && 'sites' === $_POST['scope'] ? 'sites' : 'all';
+		$scope = isset( $_POST['scope'] ) && 'sites' === sanitize_key( wp_unslash( $_POST['scope'] ) ) ? 'sites' : 'all';
 		$sites = isset( $_POST['sites'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['sites'] ) ) : array();
 		if ( $planner->is_network() && 'sites' === $scope && ! array_filter( $sites ) ) {
 			return array(
@@ -312,7 +319,6 @@ final class PlansView {
 			),
 			$id
 		);
-		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( is_wp_error( $result ) ) {
 			$codes = array(

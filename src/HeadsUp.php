@@ -7,6 +7,7 @@
 
 namespace AryanX\Axle\ReadOnlyMode;
 
+use AryanX\Axle\ReadOnlyMode\Admin\AxleUi;
 use const AryanX\Axle\ReadOnlyMode\PLUGIN_FILE;
 use const AryanX\Axle\ReadOnlyMode\VERSION;
 
@@ -15,10 +16,10 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Tells people who are writing that a freeze is about to start.
  *
- * From a few minutes before the start, every admin screen shows a notice that
+ * From a few minutes before the start, the toolbar on every admin screen
  * counts down, and the block editor shows the same words as an editor notice.
  * Both are kept current through the Heartbeat, so a plan that is cancelled or
- * moved changes the notice within a minute.
+ * moved changes the countdown within a minute.
  */
 final class HeadsUp implements Service {
 
@@ -42,8 +43,7 @@ final class HeadsUp implements Service {
 	 * Adds the hooks.
 	 */
 	public function register(): void {
-		add_action( 'admin_notices', array( $this, 'render' ) );
-		add_action( 'network_admin_notices', array( $this, 'render' ) );
+		add_action( 'admin_bar_menu', array( $this, 'add_node' ), 100 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_filter( 'heartbeat_received', array( $this, 'heartbeat' ), 5 );
 	}
@@ -162,7 +162,7 @@ final class HeadsUp implements Service {
 		/**
 		 * Filters the countdown message before a freeze.
 		 *
-		 * The block editor and the admin notice update it in the browser with
+		 * The block editor and the toolbar update it in the browser with
 		 * their own copy of this wording, so a filter changes the first line
 		 * people see and what the Heartbeat sends, not every tick.
 		 *
@@ -245,21 +245,34 @@ final class HeadsUp implements Service {
 
 		wp_enqueue_script( 'axle-read-only-mode-heads-up', plugins_url( 'assets/heads-up.js', PLUGIN_FILE ), array( 'wp-a11y', 'heartbeat', 'jquery' ), VERSION, true );
 		wp_add_inline_script( 'axle-read-only-mode-heads-up', 'window.axleReadOnlyModeHeadsUp = ' . wp_json_encode( $this->script_data() ) . ';', 'before' );
+		wp_add_inline_style( 'admin-bar', '#wpadminbar #wp-admin-bar-axle-read-only-mode-heads-up>.ab-item{font-weight:600}' );
 	}
 
 	/**
-	 * Prints the notice.
+	 * Adds the countdown to the toolbar in wp-admin, next to where the freeze
+	 * shows once it starts. The block editor has its own notice instead.
+	 *
+	 * @param \WP_Admin_Bar $admin_bar Admin bar.
 	 */
-	public function render(): void {
-		$upcoming = self::on_block_editor() ? null : $this->upcoming();
+	public function add_node( \WP_Admin_Bar $admin_bar ): void {
+		if ( ! is_admin() || self::on_block_editor() ) {
+			return;
+		}
+
+		$upcoming = $this->upcoming();
 		if ( ! $upcoming ) {
 			return;
 		}
 
-		printf(
-			'<div class="notice notice-warning axle-heads-up" role="status"><p><span class="dashicons dashicons-clock" aria-hidden="true"></span> <strong data-aro-heads-up>%s</strong></p></div>',
-			esc_html( $upcoming['message'] )
+		$admin_bar->add_node(
+			array(
+				'id'    => 'axle-read-only-mode-heads-up',
+				'title' => '<span class="axle-heads-up" data-axle-rom-heads-up>' . esc_html( $upcoming['message'] ) . '</span>',
+			)
 		);
+
+		// Core hides top-level nodes it does not know below 782 px. Keep this one visible as a clock.
+		AxleUi::admin_bar_mobile( 'axle-read-only-mode-heads-up', 'dashicons-clock' );
 	}
 
 	/**

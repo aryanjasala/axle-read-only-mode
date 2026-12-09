@@ -230,10 +230,7 @@ final class ScopeTest extends TestCase {
 			}
 		);
 
-		$history   = new History();
-		$state     = new State();
-		$log       = new BlockedLog( $history );
-		$abilities = new Abilities( $state, new Freezer( $state, $log, $history ), $log );
+		$abilities = new Abilities( new State(), new BlockedLog( new History() ) );
 
 		$this->freeze( 'content' );
 		$this->assertInstanceOf( \WP_Error::class, $abilities->gate( null, 'acme/create-post', array() ) );

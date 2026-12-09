@@ -15,8 +15,12 @@ use AryanX\Axle\ReadOnlyMode\State;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Shows "Frozen until …" with Unfreeze and Extend, and a "Freeze for 1 hour"
- * entry under the site name when the site is not frozen.
+ * Shows "Frozen until …" on every screen, with what the freeze means for the
+ * person looking, Unfreeze and Extend, and a "Freeze for 1 hour" entry under
+ * the site name when the site is not frozen.
+ *
+ * This is the one place outside the plugin's own screens that says the site
+ * is frozen. Admin notices stay on Tools > Read-Only Mode.
  */
 final class AdminBar implements Service {
 
@@ -121,6 +125,15 @@ final class AdminBar implements Service {
 		// Core hides top-level nodes it does not know below 782 px. Keep this one visible as a lock.
 		AxleUi::admin_bar_mobile( 'axle-read-only-mode', 'dashicons-lock' );
 
+		// Why, until when, and whether this person can keep working.
+		$admin_bar->add_node(
+			array(
+				'parent' => 'axle-read-only-mode',
+				'id'     => 'axle-read-only-mode-message',
+				'title'  => esc_html( $this->state->can_bypass() ? $this->state->message() . ' ' . __( 'You are exempt and can keep working.', 'axle-read-only-mode' ) : $this->state->message() ),
+			)
+		);
+
 		if ( $network ) {
 			if ( current_user_can( NetworkPage::capability() ) && is_multisite() ) {
 				$admin_bar->add_node(
@@ -162,11 +175,12 @@ final class AdminBar implements Service {
 	}
 
 	/**
-	 * Makes the freeze label bold. The colours stay core's own, so it follows the admin colour scheme.
+	 * Makes the freeze label bold, and lets the message wrap. The colours stay
+	 * core's own, so it follows the admin colour scheme.
 	 */
 	public function add_style(): void {
 		if ( is_admin_bar_showing() && $this->state->is_frozen() ) {
-			wp_add_inline_style( 'admin-bar', '#wpadminbar #wp-admin-bar-axle-read-only-mode>.ab-item{font-weight:600}' );
+			wp_add_inline_style( 'admin-bar', '#wpadminbar #wp-admin-bar-axle-read-only-mode>.ab-item{font-weight:600}#wpadminbar #wp-admin-bar-axle-read-only-mode-message>.ab-item{white-space:normal;width:320px;max-width:80vw;height:auto;line-height:1.5;padding-top:6px;padding-bottom:6px}' );
 		}
 	}
 }

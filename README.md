@@ -135,7 +135,7 @@ src/
 ├── Notifier.php         emails when a freeze starts or ends
 ├── Network.php          the network's freeze, history and log
 ├── Guards/              wp-admin, REST, front-end and cron guards
-├── Admin/               freeze screen, settings tab, network screen, notice, admin bar
+├── Admin/               freeze screen, settings tab, network screen, admin bar
 ├── Health/SiteHealth.php  Site Health test and info section
 ├── Editor/EditorLock.php  locks the block editor, keeps your changes and saves them when the freeze ends
 └── Cli/Command.php      wp axle-read-only-mode

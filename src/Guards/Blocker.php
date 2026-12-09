@@ -8,6 +8,7 @@
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
+use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\State;
 
@@ -165,8 +166,7 @@ final class Blocker {
 	 * @return bool
 	 */
 	public static function is_woo_checkout_ajax(): bool {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only inspected.
-		return 'POST' === self::method() && isset( $_GET['wc-ajax'] ) && 'checkout' === sanitize_key( wp_unslash( $_GET['wc-ajax'] ) );
+		return 'POST' === self::method() && 'checkout' === Request::key( 'wc-ajax' );
 	}
 
 	/**

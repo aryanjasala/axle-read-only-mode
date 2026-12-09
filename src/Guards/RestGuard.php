@@ -7,7 +7,6 @@
 
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
-use AryanX\Axle\ReadOnlyMode\Abilities;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 
@@ -116,20 +115,16 @@ final class RestGuard implements Service {
 	/**
 	 * Whether a request runs abilities, which are checked one by one instead.
 	 *
-	 * Axle Read-Only Mode's own abilities always get through, or an agent could
-	 * freeze the site and never unfreeze it. On WordPress 7.1 and later every
-	 * ability run gets through here, because Abilities refuses each one that
-	 * writes, wherever it is called from. Older versions have no way to tell,
-	 * so other abilities stay blocked.
+	 * On WordPress 7.1 and later every ability run gets through here, because
+	 * Abilities refuses each one that writes, wherever it is called from. Older
+	 * versions have no way to tell, so an ability run that is not a read stays
+	 * blocked. Axle Read-Only Mode's own abilities only read, and reads are
+	 * never blocked.
 	 *
 	 * @param string $route REST route.
 	 * @return bool
 	 */
 	private function is_ability_route( string $route ): bool {
-		if ( 0 === strpos( $route, '/wp-abilities/v1/abilities/' . Abilities::CATEGORY . '/' ) ) {
-			return true;
-		}
-
 		if ( ! class_exists( 'WP_Filter_Sentinel' ) ) {
 			return false;
 		}

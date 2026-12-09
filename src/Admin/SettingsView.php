@@ -32,7 +32,7 @@ final class SettingsView {
 
 		self::render_suggestions( $settings, $post_url, $action );
 		?>
-		<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="aro-settings">
+		<form method="post" action="<?php echo esc_url( $post_url ); ?>" class="axle-rom-settings">
 			<?php wp_nonce_field( $action ); ?>
 			<input type="hidden" name="action" value="<?php echo esc_attr( $action ); ?>">
 			<input type="hidden" name="task" value="save_settings">
@@ -79,7 +79,7 @@ final class SettingsView {
 			),
 		);
 		?>
-		<section class="axle-card aro-allow">
+		<section class="axle-card axle-rom-allow">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Keep these working while frozen', 'axle-read-only-mode' ); ?></h2>
 			<p>
 				<?php
@@ -92,9 +92,9 @@ final class SettingsView {
 			</p>
 
 			<?php if ( $rejected ) : ?>
-				<div class="notice notice-error inline" role="alert">
+				<div class="notice notice-error inline is-dismissible" role="alert">
 					<p><?php esc_html_e( 'These lines were not saved:', 'axle-read-only-mode' ); ?></p>
-					<ul class="aro-rejected">
+					<ul class="axle-rom-rejected">
 						<?php foreach ( $rejected as $type => $lines ) : ?>
 							<?php foreach ( $lines as $line ) : ?>
 								<li><code><?php echo esc_html( $line['line'] ); ?></code> (<?php echo esc_html( $fields[ $type ]['label'] ?? __( 'Email recipients', 'axle-read-only-mode' ) ); ?>): <?php echo esc_html( $line['error'] ); ?></li>
@@ -108,12 +108,12 @@ final class SettingsView {
 				<?php foreach ( $fields as $type => $field ) : ?>
 					<?php $entries = $settings->allow( $type ); ?>
 					<tr>
-						<th scope="row"><label for="aro-allow-<?php echo esc_attr( $type ); ?>"><?php echo esc_html( $field['label'] ); ?></label></th>
+						<th scope="row"><label for="axle-rom-allow-<?php echo esc_attr( $type ); ?>"><?php echo esc_html( $field['label'] ); ?></label></th>
 						<td>
-							<textarea id="aro-allow-<?php echo esc_attr( $type ); ?>" name="allow[<?php echo esc_attr( $type ); ?>]" class="large-text code" rows="4" placeholder="<?php echo esc_attr( $field['placeholder'] ); ?>" aria-describedby="aro-allow-<?php echo esc_attr( $type ); ?>-help"><?php echo esc_textarea( implode( "\n", self::lines( $type, $entries ) ) ); ?></textarea>
-							<p class="description" id="aro-allow-<?php echo esc_attr( $type ); ?>-help"><?php echo esc_html( $field['help'] ); ?></p>
+							<textarea id="axle-rom-allow-<?php echo esc_attr( $type ); ?>" name="allow[<?php echo esc_attr( $type ); ?>]" class="large-text code" rows="4" placeholder="<?php echo esc_attr( $field['placeholder'] ); ?>" aria-describedby="axle-rom-allow-<?php echo esc_attr( $type ); ?>-help"><?php echo esc_textarea( implode( "\n", self::lines( $type, $entries ) ) ); ?></textarea>
+							<p class="description" id="axle-rom-allow-<?php echo esc_attr( $type ); ?>-help"><?php echo esc_html( $field['help'] ); ?></p>
 							<?php if ( $entries ) : ?>
-								<ul class="aro-matches" aria-label="<?php esc_attr_e( 'What each entry matches', 'axle-read-only-mode' ); ?>">
+								<ul class="axle-rom-matches" aria-label="<?php esc_attr_e( 'What each entry matches', 'axle-read-only-mode' ); ?>">
 									<?php foreach ( $entries as $entry ) : ?>
 										<?php $match = AllowList::describe( $type, $entry, $routes ); ?>
 										<li>
@@ -145,7 +145,7 @@ final class SettingsView {
 		$network = $settings->is_network();
 		$default = (string) ( $network ? get_site_option( 'admin_email' ) : get_option( 'admin_email' ) );
 		?>
-		<section class="axle-card aro-notify">
+		<section class="axle-card axle-rom-notify">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Email when a freeze starts or ends', 'axle-read-only-mode' ); ?></h2>
 			<p><?php esc_html_e( 'Off by default. The email says who, why and until when, and for an end, how many attempts were blocked with a link to the list. It is sent with wp_mail(), never more than once per event per minute.', 'axle-read-only-mode' ); ?></p>
 			<input type="hidden" name="notify[submitted]" value="1">
@@ -155,10 +155,10 @@ final class SettingsView {
 					<td><label><input type="checkbox" name="notify[enabled]" value="1" <?php checked( $notify['enabled'] ); ?>> <?php esc_html_e( 'Send an email when a freeze changes', 'axle-read-only-mode' ); ?></label></td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="aro-notify-recipients"><?php esc_html_e( 'Recipients', 'axle-read-only-mode' ); ?></label></th>
+					<th scope="row"><label for="axle-rom-notify-recipients"><?php esc_html_e( 'Recipients', 'axle-read-only-mode' ); ?></label></th>
 					<td>
-						<textarea id="aro-notify-recipients" name="notify[recipients]" class="large-text" rows="3" placeholder="<?php echo esc_attr( $default ); ?>" aria-describedby="aro-notify-recipients-help"><?php echo esc_textarea( implode( "\n", $notify['recipients'] ) ); ?></textarea>
-						<p class="description" id="aro-notify-recipients-help">
+						<textarea id="axle-rom-notify-recipients" name="notify[recipients]" class="large-text" rows="3" placeholder="<?php echo esc_attr( $default ); ?>" aria-describedby="axle-rom-notify-recipients-help"><?php echo esc_textarea( implode( "\n", $notify['recipients'] ) ); ?></textarea>
+						<p class="description" id="axle-rom-notify-recipients-help">
 							<?php
 							/* translators: %s: the admin email address. */
 							echo esc_html( sprintf( __( 'One address per line. Leave empty to use the admin email, %s.', 'axle-read-only-mode' ), $default ) );
@@ -205,10 +205,10 @@ final class SettingsView {
 			return;
 		}
 		?>
-		<section class="axle-card aro-suggestions">
+		<section class="axle-card axle-rom-suggestions">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Suggested for the plugins on this site', 'axle-read-only-mode' ); ?></h2>
 			<p><?php esc_html_e( 'These are common entries for plugins that are active. Nothing is added until you press Add. Payment providers retry webhooks that get a "back soon" answer, so add one only if its provider does not retry.', 'axle-read-only-mode' ); ?></p>
-			<ul class="aro-suggestion-list">
+			<ul class="axle-rom-suggestion-list">
 				<?php foreach ( $suggestions as $suggestion ) : ?>
 					<li>
 						<form method="post" action="<?php echo esc_url( $post_url ); ?>">
@@ -234,13 +234,16 @@ final class SettingsView {
 	}
 
 	/**
-	 * Saves the settings form. The caller has checked the capability and the nonce.
+	 * Saves the settings form. The caller has checked the capability. The
+	 * nonce is checked here too, before anything is read from the form.
 	 *
 	 * @param Settings $settings Whose settings.
+	 * @param string   $action   Action name, also the nonce action.
 	 * @return string What happened: saved, saved_with_errors, added, add_failed.
 	 */
-	public static function handle( Settings $settings ): string {
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- The caller has verified the nonce.
+	public static function handle( Settings $settings, string $action ): string {
+		check_admin_referer( $action );
+
 		$task = isset( $_POST['task'] ) ? sanitize_key( wp_unslash( $_POST['task'] ) ) : '';
 
 		if ( 'add_allow' === $task ) {
@@ -271,7 +274,6 @@ final class SettingsView {
 				$rejected['recipients'] = $bad;
 			}
 		}
-		// phpcs:enable WordPress.Security.NonceVerification.Missing
 
 		if ( $rejected ) {
 			set_transient( self::rejected_key( $settings ), $rejected, 5 * MINUTE_IN_SECONDS );

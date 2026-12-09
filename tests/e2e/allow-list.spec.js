@@ -31,7 +31,7 @@ test.describe( 'Keep these working while frozen', () => {
 		wp( 'post', 'delete', String( postId ), '--force' );
 		wpEval( `@unlink( WPMU_PLUGIN_DIR . '/${ FIXTURE }' );` );
 		try {
-			wp( 'user', 'delete', 'aro-ops', '--yes' );
+			wp( 'user', 'delete', 'axle-rom-ops', '--yes' );
 		} catch ( error ) {
 			// Not created.
 		}
@@ -45,13 +45,13 @@ test.describe( 'Keep these working while frozen', () => {
 		await page.getByLabel( 'Users who may keep editing' ).fill( 'admin\nnobody-here' );
 		await page.getByRole( 'button', { name: 'Save settings' } ).click();
 
-		await expect( page.locator( '.aro-page .notice-warning' ) ).toContainText( 'Settings saved, except the lines listed below.' );
-		const rejected = page.locator( '.aro-rejected li' );
+		await expect( page.locator( '.axle-rom-page .notice-warning' ) ).toContainText( 'Settings saved, except the lines listed below.' );
+		const rejected = page.locator( '.axle-rom-rejected li' );
 		await expect( rejected ).toHaveCount( 3 );
 		await expect( rejected.nth( 0 ) ).toContainText( '/wp/v2' );
 		await expect( rejected.nth( 0 ) ).toContainText( 'every WordPress core write' );
-		await expect( page.locator( '.aro-rejected' ) ).toContainText( 'would match every page' );
-		await expect( page.locator( '.aro-rejected' ) ).toContainText( 'nobody-here' );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toContainText( 'would match every page' );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toContainText( 'nobody-here' );
 
 		const saved = settings();
 		expect( saved.allow ).toEqual( {
@@ -62,24 +62,24 @@ test.describe( 'Keep these working while frozen', () => {
 		} );
 
 		// What each entry matches, shown beside the field.
-		const rest = page.locator( '.aro-matches' ).nth( 0 );
+		const rest = page.locator( '.axle-rom-matches' ).nth( 0 );
 		await expect( rest.locator( 'li' ).nth( 0 ) ).toContainText( /\d+ routes?/ );
 		await expect( rest.locator( 'li' ).nth( 1 ) ).toContainText( 'No route yet' );
-		await expect( page.locator( '.aro-matches' ).nth( 1 ) ).toContainText( 'wc-api argument' );
-		await expect( page.locator( '.aro-matches' ).nth( 1 ) ).toContainText( 'start with /checkout/order-pay' );
-		await expect( page.locator( '.aro-matches' ).nth( 3 ) ).toContainText( 'can keep editing during a freeze' );
+		await expect( page.locator( '.axle-rom-matches' ).nth( 1 ) ).toContainText( 'wc-api argument' );
+		await expect( page.locator( '.axle-rom-matches' ).nth( 1 ) ).toContainText( 'start with /checkout/order-pay' );
+		await expect( page.locator( '.axle-rom-matches' ).nth( 3 ) ).toContainText( 'can keep editing during a freeze' );
 
 		// A reload does not show the same errors again.
 		await page.goto( SETTINGS );
-		await expect( page.locator( '.aro-rejected' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toHaveCount( 0 );
 	} );
 
 	test( 'a REST route, a path, an ajax action and a user keep working, and everything else stays frozen', async ( { page, rest, browser } ) => {
 		wp( 'axle-read-only-mode', 'allow', 'rest', '/wp/v2/comments' );
 		wp( 'axle-read-only-mode', 'allow', 'path', '?wc-api=' );
 		wp( 'axle-read-only-mode', 'allow', 'ajax', 'aro_open_action' );
-		wp( 'user', 'create', 'aro-ops', 'aro-ops@example.com', '--role=editor', '--user_pass=aro-ops-pass' );
-		wp( 'axle-read-only-mode', 'allow', 'user', 'aro-ops@example.com' );
+		wp( 'user', 'create', 'axle-rom-ops', 'axle-rom-ops@example.com', '--role=editor', '--user_pass=axle-rom-ops-pass' );
+		wp( 'axle-read-only-mode', 'allow', 'user', 'axle-rom-ops@example.com' );
 		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
 
 		// REST: the allowed route works, a neighbour does not.
@@ -103,14 +103,14 @@ test.describe( 'Keep these working while frozen', () => {
 		expect( shut.status() ).toBe( 423 );
 
 		// The listed user keeps editing, another editor does not.
-		const { context, page: ops } = await logInAs( browser, 'aro-ops', 'aro-ops-pass' );
+		const { context, page: ops } = await logInAs( browser, 'axle-rom-ops', 'axle-rom-ops-pass' );
 		const nonce = ( await ( await ops.request.get( '/wp-admin/admin-ajax.php?action=rest-nonce' ) ).text() ).trim();
 		const edit = await ops.request.fetch( `/index.php?rest_route=${ encodeURIComponent( '/wp/v2/posts/' + postId ) }`, { method: 'POST', headers: { 'X-WP-Nonce': nonce }, data: { title: 'Edited by the listed user' } } );
 		expect( edit.status() ).toBe( 200 );
 		expect( wp( 'post', 'get', String( postId ), '--field=post_title' ) ).toBe( 'Edited by the listed user' );
 		await context.close();
-		wp( 'axle-read-only-mode', 'disallow', 'user', 'aro-ops@example.com' );
-		const second = await logInAs( browser, 'aro-ops', 'aro-ops-pass' );
+		wp( 'axle-read-only-mode', 'disallow', 'user', 'axle-rom-ops@example.com' );
+		const second = await logInAs( browser, 'axle-rom-ops', 'axle-rom-ops-pass' );
 		const nonce2 = ( await ( await second.page.request.get( '/wp-admin/admin-ajax.php?action=rest-nonce' ) ).text() ).trim();
 		const blocked = await second.page.request.fetch( `/index.php?rest_route=${ encodeURIComponent( '/wp/v2/posts/' + postId ) }`, { method: 'POST', headers: { 'X-WP-Nonce': nonce2 }, data: { title: 'Not allowed any more' } } );
 		expect( blocked.status() ).toBe( 423 );
@@ -128,8 +128,8 @@ test.describe( 'Keep these working while frozen', () => {
 
 		await page.goto( PAGE );
 		await expect( page.locator( '.axle-stats' ) ).toContainText( 'requests allowed through' );
-		await expect( page.locator( '.aro-blocked tbody tr' ).filter( { hasText: 'REST POST /wp/v2/comments' } ).locator( '.axle-badge--good' ) ).toHaveText( 'Allowed' );
-		await expect( page.locator( '.aro-blocked tbody tr' ).filter( { hasText: `REST POST /wp/v2/posts/${ postId }` } ).first().locator( '.axle-badge--error' ) ).toHaveText( 'Blocked' );
+		await expect( page.locator( '.axle-rom-blocked tbody tr' ).filter( { hasText: 'REST POST /wp/v2/comments' } ).locator( '.axle-badge--good' ) ).toHaveText( 'Allowed' );
+		await expect( page.locator( '.axle-rom-blocked tbody tr' ).filter( { hasText: `REST POST /wp/v2/posts/${ postId }` } ).first().locator( '.axle-badge--error' ) ).toHaveText( 'Blocked' );
 		expect( Number( wp( 'axle-read-only-mode', 'status' ).match( /Blocked so far:\s+(\d+)/ )[ 1 ] ) ).toBe( log.filter( ( entry ) => 'blocked' === entry.result ).length );
 	} );
 
@@ -157,13 +157,13 @@ test.describe( 'Keep these working while frozen', () => {
 	test( 'suggestions are buttons: nothing is added until one is pressed', async ( { page } ) => {
 		wp( 'option', 'update', 'aro_e2e_suggest', '1' );
 		await page.goto( SETTINGS );
-		await expect( page.locator( '.aro-suggestions' ) ).toContainText( 'Shop plugin: Payment callbacks.' );
+		await expect( page.locator( '.axle-rom-suggestions' ) ).toContainText( 'Shop plugin: Payment callbacks.' );
 		expect( wp( 'axle-read-only-mode', 'allowed', '--format=count' ) ).toBe( '0' );
 
 		await page.getByRole( 'button', { name: 'Add ?shop-api=' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Entry added to the allow-list.' );
 		expect( settings().allow.paths ).toEqual( [ '?shop-api=' ] );
-		await expect( page.locator( '.aro-suggestions' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-rom-suggestions' ) ).toHaveCount( 0 );
 	} );
 
 	test( 'WP-CLI lists, adds and removes entries', () => {
