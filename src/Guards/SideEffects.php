@@ -89,29 +89,67 @@ final class SideEffects implements Service {
 	 * Everything holds every task. Content only holds every task except update
 	 * checks and site checks. Settings and code only holds just those.
 	 *
+	 * Another plugin may already have chosen what runs, for example one that
+	 * holds tasks on a staging copy. Its list is the starting point, and only
+	 * what this freeze holds is taken out of it, so nothing it held comes back.
+	 *
+	 * @param mixed $jobs Ready tasks another plugin chose, or null when none did yet.
 	 * @return array Ready tasks, in the shape wp_get_ready_cron_jobs() returns.
 	 */
-	public function no_cron_jobs(): array {
-		if ( Scopes::ALL === $this->state->scope() ) {
-			return array();
-		}
+	public function no_cron_jobs( $jobs = null ): array {
+		$ready = is_array( $jobs ) ? $jobs : self::due_jobs();
 
-		$crons = function_exists( '_get_cron_array' ) ? _get_cron_array() : array();
-		$now   = microtime( true );
-		$ready = array();
-
-		foreach ( (array) $crons as $timestamp => $hooks ) {
-			if ( $timestamp > $now ) {
-				break;
+		foreach ( $ready as $timestamp => $hooks ) {
+			foreach ( array_keys( (array) $hooks ) as $hook ) {
+				if ( $this->holds( (string) $hook ) ) {
+					unset( $ready[ $timestamp ][ $hook ] );
+				}
 			}
 
-			foreach ( (array) $hooks as $hook => $events ) {
-				if ( ! $this->state->freezes( Scopes::cron_area( (string) $hook ) ) ) {
-					$ready[ $timestamp ][ $hook ] = $events;
-				}
+			if ( empty( $ready[ $timestamp ] ) ) {
+				unset( $ready[ $timestamp ] );
 			}
 		}
 
 		return $ready;
+	}
+
+	/**
+	 * Whether this freeze holds back one scheduled event.
+	 *
+	 * @param string $hook The event's hook.
+	 * @return bool
+	 */
+	private function holds( string $hook ): bool {
+		/**
+		 * Filters whether a freeze holds back one scheduled event until it ends.
+		 *
+		 * Freeze until green uses it to keep the smoke test's own events running.
+		 *
+		 * @param bool   $hold Whether to hold it. Default: whether the scope of the freeze covers it.
+		 * @param string $hook The event's hook.
+		 */
+		return (bool) apply_filters( 'axle_read_only_mode_hold_cron_event', $this->state->freezes( Scopes::cron_area( $hook ) ), $hook );
+	}
+
+	/**
+	 * The scheduled events whose time has come, as WordPress lists them when no plugin chose.
+	 *
+	 * @return array
+	 */
+	private static function due_jobs(): array {
+		$crons = function_exists( '_get_cron_array' ) ? (array) _get_cron_array() : array();
+		$now   = microtime( true );
+		$due   = array();
+
+		foreach ( $crons as $timestamp => $hooks ) {
+			if ( $timestamp > $now ) {
+				break;
+			}
+
+			$due[ $timestamp ] = (array) $hooks;
+		}
+
+		return $due;
 	}
 }

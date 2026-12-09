@@ -182,6 +182,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_green_verdicts` | filter | `( string[] $verdicts )`. The verdicts that end the freeze. Default `green`. Add `amber` to accept runs with warnings |
 | `axle_read_only_mode_green_run_counts` | filter | `( bool $counts, array $run, array $state )`. Whether a finished run counts. Default: it finished after the freeze asked, and the freeze asked for it or it is the run after a rollback |
 | `axle_read_only_mode_green_cron_prefixes` | filter | `( string[] $prefixes )`. Scheduled events that keep running while a freeze waits for the smoke test, even when the freeze pauses tasks. Default `axle_smoke_test_` and `axle_read_only_mode_green_` |
+| `axle_read_only_mode_hold_cron_event` | filter | `( bool $hold, string $hook )`. Whether a freeze that pauses scheduled tasks holds back one event until it ends. Default: whether the freeze's scope covers it. A freeze only takes events out of the list WordPress or another plugin would run: what another plugin already held (`pre_get_ready_cron_jobs`) stays held |
 | `axle_read_only_mode_green_requested` | action | `( array $state )`. The freeze asked Smoke Test for a run, at the start or from the status card |
 | `axle_read_only_mode_green_passed` | action | `( array $state, array $run )`. A counted run passed, and the freeze is about to end. `$state['green_run']` has the run |
 | `axle_read_only_mode_green_failed` | action | `( array $state, array $run )`. A counted run was not green, so the freeze stays |
