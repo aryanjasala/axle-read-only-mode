@@ -1,6 +1,6 @@
 # Reference
 
-## What a freeze blocks
+## Blocked during a freeze
 
 | Surface | During a freeze |
 | --- | --- |
@@ -297,13 +297,13 @@ Each request that gets through is logged as allowed (`via`: `payment`, "Allowed:
 
 Plan a freeze on **Tools > Read-Only Mode > Planned**, or with `wp axle-read-only-mode plan`. A plan has a start, a length, a scope, a reason and a heads-up. It runs once, or every week on the days you tick, at the time of day of its start.
 
-- **It starts by itself.** WP-Cron is not used. Every request reads the (autoloaded) list of plans and starts the first one whose time has passed, so a plan starts on the first request after its time. The end works the same way. A plan whose whole window went by before any request, or that comes due while another freeze is running, is skipped and fires `axle_read_only_mode_plan_skipped`.
-- **The check runs again at the start.** The "Before you freeze" check runs when the plan starts, and what it finds (people with a post open, posts due, orders waiting) goes into the start email, if emails are on for starts. A freeze set with "At" on the Freeze tab starts the same way: the same check, the same email, and no countdown for people it leaves exempt.
-- **Changing a plan keeps what you leave alone.** The form changes what it shows, and keeps the visitor message and anyone else who is exempt ("Also exempt: Priya"). `wp axle-read-only-mode plan --id=<id>` changes only the options you give.
-- **The heads-up.** From 15 minutes before (the lead on the plan, or `axle_read_only_mode_heads_up_minutes`), everyone who can write content sees "The site goes read-only in 12 minutes. Save your work." in the toolbar on every admin screen, and in the block editor as an editor notice. A plan for settings and code tells people who can change settings. The countdown updates through the Heartbeat, so a cancelled or moved plan changes it within a minute, and screen readers hear it once through `wp.a11y.speak`. A freeze scheduled from the freeze form gets the same countdown.
-- **The email.** Tick "Also email people who have a post open" and each of them gets one email when the heads-up starts.
-- **Multisite.** Network Admin has its own Planned tab. A network plan can cover every site or chosen sites (set the sites with WP-CLI `--sites`).
-- **Cancel.** A cancelled plan does not start, and a plan that repeats stops repeating. A freeze it already started keeps running.
+- It starts by itself. WP-Cron is not used. Every request reads the (autoloaded) list of plans and starts the first one whose time has passed, so a plan starts on the first request after its time. The end works the same way. A plan whose whole window went by before any request, or that comes due while another freeze is running, is skipped and fires `axle_read_only_mode_plan_skipped`.
+- The check runs again at the start. The "Before you freeze" check runs when the plan starts, and what it finds (people with a post open, posts due, orders waiting) goes into the start email, if emails are on for starts. A freeze set with "At" on the Freeze tab starts the same way: the same check, the same email, and no countdown for people it leaves exempt.
+- Changing a plan keeps what you leave alone. The form changes what it shows, and keeps the visitor message and anyone else who is exempt ("Also exempt: Priya"). `wp axle-read-only-mode plan --id=<id>` changes only the options you give.
+- The heads-up. From 15 minutes before (the lead on the plan, or `axle_read_only_mode_heads_up_minutes`), everyone who can write content sees "The site goes read-only in 12 minutes. Save your work." in the toolbar on every admin screen, and in the block editor as an editor notice. A plan for settings and code tells people who can change settings. The countdown updates through the Heartbeat, so a cancelled or moved plan changes it within a minute, and screen readers hear it once through `wp.a11y.speak`. A freeze scheduled from the freeze form gets the same countdown.
+- The email. Tick "Also email people who have a post open" and each of them gets one email when the heads-up starts.
+- Multisite. Network Admin has its own Planned tab. A network plan can cover every site or chosen sites (set the sites with WP-CLI `--sites`).
+- Cancel. A cancelled plan does not start, and a plan that repeats stops repeating. A freeze it already started keeps running.
 
 ## While you write
 
@@ -430,11 +430,11 @@ The log, the history and the planned freezes hold user IDs (who started or plann
 
 A network admin can freeze every site, or chosen sites, from **Network Admin > Settings > Read-Only Mode**. Each site admin can still freeze their own site from Tools.
 
-- **A network freeze applies on every site it covers and overrides the site.** A site that unfreezes itself is still frozen by the network. It shows "frozen by the network" in its admin bar and messages, and offers no way to lift it.
-- **A network freeze and a site freeze are separate.** Each has its own start, end, reason and history. The site is frozen while either one is running.
-- **The network keeps its own allow-list, email settings and history** as network options. A network freeze uses the network's allow-list and ignores the site lists.
-- **Logs stay per site.** Each site logs what it blocked, and the network screen reads them from the start of the network freeze: a table per site and one list across the network. It reads the 100 most recently active sites (`axle_read_only_mode_network_log_sites`).
-- **Activation.** Network-activate the plugin so a network freeze reaches every site, and so the Network Admin screen exists. If it is only active on some sites, a network freeze applies on those and not on the others, and the network screen says so.
-- **WP-CLI.** See above: `--network`, `--sites` and the global `--url`.
-- **Constants.** `AXLE_READ_ONLY_MODE` in wp-config.php freezes the whole network, with no end time.
-- **Capability.** `manage_network_options`, changed with `axle_read_only_mode_network_capability`.
+- A network freeze applies on every site it covers and overrides the site. A site that unfreezes itself is still frozen by the network. It shows "frozen by the network" in its admin bar and messages, and offers no way to lift it.
+- A network freeze and a site freeze are separate. Each has its own start, end, reason and history. The site is frozen while either one is running.
+- The network keeps its own allow-list, email settings and history as network options. A network freeze uses the network's allow-list and ignores the site lists.
+- Logs stay per site. Each site logs what it blocked, and the network screen reads them from the start of the network freeze: a table per site and one list across the network. It reads the 100 most recently active sites (`axle_read_only_mode_network_log_sites`).
+- Activation. Network-activate the plugin so a network freeze reaches every site, and so the Network Admin screen exists. If it is only active on some sites, a network freeze applies on those and not on the others, and the network screen says so.
+- WP-CLI. See above: `--network`, `--sites` and the global `--url`.
+- Constants. `AXLE_READ_ONLY_MODE` in wp-config.php freezes the whole network, with no end time.
+- Capability. `manage_network_options`, changed with `axle_read_only_mode_network_capability`.

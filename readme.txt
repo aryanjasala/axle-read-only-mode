@@ -76,7 +76,7 @@ Every blocked attempt is listed: who tried, when, and what (a post save, an uplo
 = Freeze safely =
 
 * Pick an end time and the freeze ends by itself. A deploy script that fails halfway cannot leave the site frozen for days.
-* Running late? Add 30 minutes or an hour from the freeze screen or the admin bar. A live countdown shows the time left.
+* Add 30 minutes or an hour from the freeze screen or the admin bar when a deploy runs late. A live countdown shows the time left.
 * Plan a freeze for later, once or every week, with a countdown for everyone who is writing.
 * Tick "Let me keep editing" to exempt yourself.
 * Write your own message for visitors, for example "We are moving servers. Back by 3 pm."
@@ -84,7 +84,7 @@ Every blocked attempt is listed: who tried, when, and what (a post save, an uplo
 
 = Let shoppers who are already paying finish =
 
-A freeze that starts at 02:00 while three customers are on their bank's 3-D Secure page used to leave those orders at Pending payment all night. Now, for the first 10 minutes of a freeze, a payment that began before it can finish: the shopper coming back from the payment page, and the payment provider's webhook. New checkouts still wait.
+A freeze that starts at 02:00 while three customers are on their bank's 3-D Secure page would leave those orders at Pending payment all night. For the first 10 minutes of a freeze, a payment that began before it can finish: the shopper coming back from the payment page, and the payment provider's webhook. New checkouts still wait.
 
 It knows WooCommerce's order-pay and order-received pages and any provider callback that carries the order key, and the webhooks of Stripe, WooPayments, PayPal Payments and PayPal Standard. Only orders made before the freeze and still waiting for payment get through. The status card lists the orders that came through, paid or not yet, with a link to each, and the blocked list marks them "Allowed: already paying". The 10 minutes are a hard limit, changed with a filter (60 at most, 0 turns it off). It reads orders through the WooCommerce order API, so it works with HPOS.
 
