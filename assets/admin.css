@@ -1,4 +1,5 @@
-/* Layout that only this plugin's screens need. Everything else is axle-ui.css. */
+/* Layout that only this plugin's screens need. Everything else is axle-ui.css.
+   Directions are logical, so the file serves right-to-left sites too. */
 
 .axle-rom-form .form-table th {
 	width: 180px;
@@ -19,7 +20,7 @@
 
 .axle-rom-history .num,
 .axle-rom-blocked .num {
-	text-align: right;
+	text-align: end;
 }
 
 .axle-rom-commands {
@@ -41,13 +42,7 @@
 }
 
 .axle-rom-scope {
-	display: block;
 	margin: 0 0 8px;
-}
-
-.axle-rom-scope .description {
-	display: block;
-	margin-left: 24px;
 }
 
 .axle-rom-checks {
@@ -72,12 +67,14 @@
 
 .axle-rom-check .axle-badge {
 	flex: 0 0 9em;
-	justify-content: center;
+	text-align: center;
 }
 
 .axle-rom-check__text {
 	flex: 1 1 16em;
 	min-width: 0;
+	/* Task hook names have no spaces: let them wrap on a phone instead of widening the page. */
+	overflow-wrap: anywhere;
 }
 
 .axle-rom-check__text .axle-muted {
@@ -85,7 +82,8 @@
 }
 
 .axle-rom-check__rows {
-	margin: 4px 0 0 16px;
+	margin: 4px 0 0;
+	margin-inline-start: 16px;
 	list-style: disc;
 }
 
@@ -95,11 +93,6 @@
 }
 
 /* Planned freezes */
-
-.axle-rom-day {
-	display: inline-block;
-	margin: 0 16px 8px 0;
-}
 
 .axle-rom-cancel {
 	display: inline-block;
@@ -126,4 +119,11 @@
 /* A scroll box must also hold the absolutely placed screen-reader text of its cells, or older WordPress scrolls the whole page sideways. */
 .axle-rom-page .axle-scroll {
 	position: relative;
+}
+
+@media screen and (max-width: 782px) {
+	/* Each check sits alone on its line on a phone; the badge keeps to its word. */
+	.axle-rom-check .axle-badge {
+		flex-basis: auto;
+	}
 }

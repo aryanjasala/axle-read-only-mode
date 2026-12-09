@@ -57,11 +57,13 @@ final class Forms {
 						<fieldset class="axle-rom-scopes">
 							<legend class="screen-reader-text"><?php esc_html_e( 'What to freeze', 'axle-read-only-mode' ); ?></legend>
 							<?php foreach ( Scopes::all() as $slug => $scope ) : ?>
-								<label class="axle-rom-scope">
-									<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" <?php checked( Scopes::default_scope(), $slug ); ?>>
-									<strong><?php echo esc_html( $scope['label'] ); ?></strong>
-									<span class="description"><?php echo esc_html( $scope['description'] ); ?></span>
-								</label>
+								<div class="axle-choice axle-rom-scope">
+									<label>
+										<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" aria-describedby="<?php echo esc_attr( 'axle-rom-scope-' . $slug . '-description' ); ?>" <?php checked( Scopes::default_scope(), $slug ); ?>>
+										<strong><?php echo esc_html( $scope['label'] ); ?></strong>
+									</label>
+									<p class="description" id="<?php echo esc_attr( 'axle-rom-scope-' . $slug . '-description' ); ?>"><?php echo esc_html( $scope['description'] ); ?></p>
+								</div>
 							<?php endforeach; ?>
 						</fieldset>
 					</td>

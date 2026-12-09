@@ -203,11 +203,13 @@ final class PlansView {
 						<fieldset class="axle-rom-scopes">
 							<legend class="screen-reader-text"><?php esc_html_e( 'What to freeze', 'axle-read-only-mode' ); ?></legend>
 							<?php foreach ( Scopes::all() as $slug => $scope ) : ?>
-								<label class="axle-rom-scope">
-									<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" <?php checked( $area, $slug ); ?>>
-									<strong><?php echo esc_html( $scope['label'] ); ?></strong>
-									<span class="description"><?php echo esc_html( $scope['description'] ); ?></span>
-								</label>
+								<div class="axle-choice axle-rom-scope">
+									<label>
+										<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" aria-describedby="<?php echo esc_attr( 'axle-rom-plan-scope-' . $slug . '-description' ); ?>" <?php checked( $area, $slug ); ?>>
+										<strong><?php echo esc_html( $scope['label'] ); ?></strong>
+									</label>
+									<p class="description" id="<?php echo esc_attr( 'axle-rom-plan-scope-' . $slug . '-description' ); ?>"><?php echo esc_html( $scope['description'] ); ?></p>
+								</div>
 							<?php endforeach; ?>
 						</fieldset>
 					</td>
@@ -217,9 +219,11 @@ final class PlansView {
 					<td>
 						<fieldset>
 							<legend class="screen-reader-text"><?php esc_html_e( 'Repeat every week on', 'axle-read-only-mode' ); ?></legend>
-							<?php foreach ( self::weekdays() as $day => $name ) : ?>
-								<label class="axle-rom-day"><input type="checkbox" name="days[]" value="<?php echo esc_attr( (string) $day ); ?>" <?php checked( in_array( $day, $days, true ) ); ?>> <?php echo esc_html( $name ); ?></label>
-							<?php endforeach; ?>
+							<div class="axle-choices">
+								<?php foreach ( self::weekdays() as $day => $name ) : ?>
+									<label class="axle-rom-day"><input type="checkbox" name="days[]" value="<?php echo esc_attr( (string) $day ); ?>" <?php checked( in_array( $day, $days, true ) ); ?>> <?php echo esc_html( $name ); ?></label>
+								<?php endforeach; ?>
+							</div>
 							<p class="description"><?php esc_html_e( 'Tick days to repeat every week at the same time, for a regular deploy window. Leave them empty to freeze once.', 'axle-read-only-mode' ); ?></p>
 						</fieldset>
 					</td>
