@@ -539,22 +539,18 @@ final class GreenTest extends TestCase {
 	public function test_smoke_test_cron_keeps_running_while_the_freeze_pauses_the_rest(): void {
 		$this->waiting();
 		list( , , $green ) = $this->parts();
-		$past              = time() - 30;
 
-		Functions\when( '_get_cron_array' )->justReturn(
-			array(
-				$past => array(
-					'axle_smoke_test_run'        => array( 'k1' => array() ),
-					'axle_read_only_mode_green_deadline' => array( 'k2' => array() ),
-					'publish_future_post'        => array( 'k3' => array() ),
-				),
-			)
-		);
+		$this->assertFalse( $green->hold_cron_event( true, 'axle_smoke_test_run' ) );
+		$this->assertFalse( $green->hold_cron_event( true, 'axle_read_only_mode_green_deadline' ) );
+		$this->assertTrue( $green->hold_cron_event( true, 'publish_future_post' ) );
+		$this->assertFalse( $green->hold_cron_event( false, 'publish_future_post' ), 'What the freeze does not hold stays as it is.' );
+	}
 
-		$jobs = $green->keep_smoke_test_cron( array() );
+	public function test_smoke_test_events_are_held_like_any_other_when_the_freeze_does_not_wait(): void {
+		$this->waiting( array( 'until_green' => false ) );
+		list( , , $green ) = $this->parts();
 
-		$this->assertSame( array( 'axle_smoke_test_run', 'axle_read_only_mode_green_deadline' ), array_keys( $jobs[ $past ] ) );
-		$this->assertNull( $green->keep_smoke_test_cron( null ), 'A freeze that pauses no tasks leaves WordPress to read them.' );
+		$this->assertTrue( $green->hold_cron_event( true, 'axle_smoke_test_run' ) );
 	}
 
 	public function test_status_and_the_ability_say_where_it_stands(): void {
