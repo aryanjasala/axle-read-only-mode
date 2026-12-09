@@ -28,6 +28,15 @@ final class AdminGuardTest extends TestCase {
 		'action2'          => '-1',
 	);
 
+	/**
+	 * What the Attach dialog inside the Media list form adds to it.
+	 */
+	private const ATTACH_DIALOG = array(
+		'affected'    => '',
+		'_ajax_nonce' => 'f6e5d4c3b2',
+		'ps'          => '',
+	);
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -102,7 +111,8 @@ final class AdminGuardTest extends TestCase {
 			'filter posts by category'   => array( 'edit.php', array( 'm' => '202611', 'cat' => '3', 'filter_action' => 'Filter', 'post_status' => 'all', 'post_type' => 'post' ) + self::LIST_FORM ),
 			'go to a page of posts'      => array( 'edit.php', array( 'paged' => '4', 'orderby' => 'title', 'order' => 'asc' ) + self::LIST_FORM ),
 			'search with rows ticked'    => array( 'edit.php', array( 's' => 'draft', 'post' => array( '12', '13' ) ) + self::LIST_FORM ),
-			'filter media'               => array( 'upload.php', array( 'mode' => 'list', 'attachment-filter' => 'post_mime_type:image', 'm' => '0', 'filter_action' => 'Filter', 's' => '' ) + self::LIST_FORM ),
+			'filter media'               => array( 'upload.php', array( 'mode' => 'list', 'attachment-filter' => 'post_mime_type:image', 'm' => '0', 'filter_action' => 'Filter', 's' => '' ) + self::LIST_FORM + self::ATTACH_DIALOG ),
+			'media after the redirect'   => array( 'upload.php', array( 'mode' => 'list', 'attachment-filter' => 'post_mime_type:image', 'action' => '-1', 'paged' => '2', 'action2' => '-1' ) + self::ATTACH_DIALOG ),
 			'search comments'            => array( 'edit-comments.php', array( 'comment_status' => 'all', 's' => 'spam words', 'pagegen_timestamp' => '2026-12-09 10:00:00', '_total' => '40', '_per_page' => '20', '_page' => '1' ) + self::LIST_FORM ),
 			'search users'               => array( 'users.php', array( 's' => 'sam', 'new_role' => '', 'new_role2' => '', 'paged' => '1' ) + self::LIST_FORM ),
 			'filter a plugin list'       => array( 'admin.php', array( 'page' => 'wc-orders', 'status' => 'wc-processing', '_customer_user' => '7', 'm' => '0', 'filter_action' => 'Filter' ) + self::LIST_FORM ),
@@ -127,10 +137,12 @@ final class AdminGuardTest extends TestCase {
 			'empty trash button'            => array( 'edit.php', array( 'post_status' => 'trash', 'delete_all' => 'Empty Trash' ) + self::LIST_FORM ),
 			'empty spam button'             => array( 'edit-comments.php', array( 'comment_status' => 'spam', 'delete_all2' => 'Empty Spam' ) + self::LIST_FORM ),
 			'change role button'            => array( 'users.php', array( 'new_role' => 'editor', 'changeit' => 'Change', 'users' => array( '3' ) ) + self::LIST_FORM ),
-			'attach media'                  => array( 'upload.php', array( 'found_post_id' => '8', 'media' => array( '4' ), 'find-posts-submit' => 'Select' ) + self::LIST_FORM ),
+			'attach media'                  => array( 'upload.php', array( 'found_post_id' => '8', 'media' => array( '4' ), 'find-posts-submit' => 'Select' ) + self::LIST_FORM + self::ATTACH_DIALOG ),
+			'bulk delete media'             => array( 'upload.php', array_merge( self::LIST_FORM + self::ATTACH_DIALOG, array( 'action' => 'delete', 'media' => array( '4' ) ) ) ),
 			'detach media link'             => array( 'upload.php', array( 'parent_post_id' => '8', 'media' => array( '4' ), '_wpnonce' => 'a1b2c3d4e5' ) ),
 			'plugin link with no action'    => array( 'admin.php', array( 'page' => 'acme', 'delete' => '7', '_wpnonce' => 'a1b2c3d4e5' ) ),
 			'ajax nonce on a screen'        => array( 'admin.php', array( 'page' => 'acme', '_ajax_nonce' => 'a1b2c3d4e5' ) ),
+			'ajax nonce in a list form'     => array( 'admin.php', array( 'page' => 'acme', '_ajax_nonce' => 'f6e5d4c3b2' ) + self::LIST_FORM ),
 			'new post screen'               => array( 'post-new.php', array() ),
 		);
 	}

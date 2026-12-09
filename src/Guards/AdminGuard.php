@@ -145,11 +145,11 @@ final class AdminGuard implements Service {
 	 * @return bool
 	 */
 	private function writes( string $pagenow ): bool {
-		if ( 'POST' === Blocker::method() || Request::has( '_ajax_nonce' ) || in_array( $pagenow, $this->writing_screens(), true ) ) {
+		if ( 'POST' === Blocker::method() || in_array( $pagenow, $this->writing_screens(), true ) ) {
 			return true;
 		}
 
-		return Request::has( '_wpnonce' ) && ! $this->is_list_view( $pagenow );
+		return ( Request::has( '_wpnonce' ) || Request::has( '_ajax_nonce' ) ) && ! $this->is_list_view( $pagenow );
 	}
 
 	/**
@@ -162,12 +162,18 @@ final class AdminGuard implements Service {
 	 * the referer field. Forms that change something choose a bulk action or
 	 * press a button such as Empty Trash.
 	 *
+	 * The Media list form also holds the Attach dialog, whose post search
+	 * sends `_ajax_nonce` with `ps` and `affected`. WordPress removes only
+	 * `_wpnonce` and `_wp_http_referer` when it redirects after a search, so
+	 * those three stay in the address of every Media list view that follows.
+	 *
 	 * @param string $pagenow Admin file, such as edit.php.
 	 * @return bool
 	 */
 	private function is_list_view( string $pagenow ): bool {
 		$view = 'GET' === Blocker::method()
-			&& Request::has( '_wp_http_referer' )
+			&& ( ! Request::has( '_wpnonce' ) || Request::has( '_wp_http_referer' ) )
+			&& ( ! Request::has( '_ajax_nonce' ) || ( Request::has( 'ps' ) && Request::has( 'affected' ) ) )
 			&& self::no_bulk_action( 'action' )
 			&& self::no_bulk_action( 'action2' )
 			&& array() === array_filter( $this->list_action_fields(), array( Request::class, 'has' ) );
