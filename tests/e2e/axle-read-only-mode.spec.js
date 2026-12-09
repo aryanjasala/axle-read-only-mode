@@ -1,4 +1,4 @@
-const { test, expect, wp, wpEval, openEditor } = require( './utils' );
+const { test, expect, wp, wpEval, openEditor, EDITOR_NOTICE } = require( './utils' );
 
 const PAGE = '/wp-admin/tools.php?page=axle-read-only-mode';
 // Must-use plugin with throwaway abilities for the abilities test.
@@ -41,7 +41,7 @@ test.describe( 'Axle Read-Only Mode', () => {
 		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode' ) ).toContainText( 'Frozen until' );
 
 		await openEditor( page, postId );
-		await expect( page.locator( '.components-notice' ).filter( { hasText: 'This site is frozen for maintenance' } ) ).toBeVisible();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'This site is frozen for maintenance' } ) ).toBeVisible();
 		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).isPostSavingLocked() ) ).toBe( true );
 
 		const save = await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Changed during freeze' } );

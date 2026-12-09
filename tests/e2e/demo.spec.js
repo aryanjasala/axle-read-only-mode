@@ -1,5 +1,5 @@
 // Records .github/media/demo.gif for the README. Run on demand: npm run demo
-const { test, expect, wp, openEditor } = require( './utils' );
+const { test, expect, wp, openEditor, EDITOR_NOTICE } = require( './utils' );
 const { prepareSite, recordDemo } = require( './utils/media' );
 
 const reset = () => {
@@ -41,8 +41,8 @@ test( 'demo: freeze, see what is blocked, unfreeze', async ( { browser } ) => {
 
 			// The editor is read-only for the length of the freeze.
 			await openEditor( page, Number( post ) );
-			await expect( page.locator( '.components-notice' ).filter( { hasText: 'frozen for maintenance' } ) ).toBeVisible();
-			await demo.moveTo( page.locator( '.components-notice' ).filter( { hasText: 'frozen for maintenance' } ) );
+			await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'frozen for maintenance' } ) ).toBeVisible();
+			await demo.moveTo( page.locator( EDITOR_NOTICE ).filter( { hasText: 'frozen for maintenance' } ) );
 			await demo.pause( 2200 );
 			// A save from an editor left open in another tab, refused by the REST API.
 			const status = await page.evaluate( ( id ) => window.wp.apiFetch( { path: `/wp/v2/posts/${ id }`, method: 'POST', data: { title: 'Spring menu (new prices)' } } ).then( () => 200, ( error ) => error.data && error.data.status ), Number( post ) );

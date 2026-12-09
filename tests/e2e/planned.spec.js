@@ -1,4 +1,4 @@
-const { test, expect, wp, wpEval, openEditor } = require( './utils' );
+const { test, expect, wp, wpEval, openEditor, EDITOR_NOTICE } = require( './utils' );
 
 const PAGE = '/wp-admin/tools.php?page=axle-read-only-mode';
 const PLANS = `${ PAGE }&tab=plans`;
@@ -126,7 +126,7 @@ test.describe( 'Planned freezes', () => {
 		const postId = Number( wp( 'post', 'create', '--post_title=Heads-up post', '--post_status=publish', '--porcelain' ) );
 
 		await openEditor( page, postId );
-		await expect( page.locator( '.components-notice' ).filter( { hasText: /The site goes read-only in (6|7) minutes/ } ) ).toBeVisible();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: /The site goes read-only in (6|7) minutes/ } ) ).toBeVisible();
 
 		wp( 'post', 'delete', String( postId ), '--force' );
 	} );
@@ -155,7 +155,7 @@ test.describe( 'Changes made while the site is read-only are not lost', () => {
 
 		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--scope=content' );
 		await heartbeat( page );
-		await expect( page.locator( '.components-notice' ).filter( { hasText: 'saved when the freeze ends' } ) ).toBeVisible();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'saved when the freeze ends' } ) ).toBeVisible();
 		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).isPostSavingLocked() ) ).toBe( true );
 
 		// A copy waits in the browser.
@@ -164,7 +164,7 @@ test.describe( 'Changes made while the site is read-only are not lost', () => {
 
 		wp( 'axle-read-only-mode', 'off' );
 		await heartbeat( page );
-		await expect( page.locator( '.components-notice' ).filter( { hasText: 'Your changes were saved' } ) ).toBeVisible();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'Your changes were saved' } ) ).toBeVisible();
 		await expect.poll( () => wp( 'post', 'get', String( postId ), '--field=post_title' ) ).toBe( 'Typed during the freeze' );
 		expect( await page.evaluate( ( id ) => window.localStorage.getItem( `axle-read-only-mode:post:${ id }` ), postId ) ).toBeNull();
 	} );
@@ -195,7 +195,7 @@ test.describe( 'Changes made while the site is read-only are not lost', () => {
 		wp( 'axle-read-only-mode', 'off' );
 		await heartbeat( page );
 
-		const choice = page.locator( '.components-notice' ).filter( { hasText: 'changed by someone else' } );
+		const choice = page.locator( EDITOR_NOTICE ).filter( { hasText: 'changed by someone else' } );
 		await expect( choice ).toBeVisible();
 		expect( wp( 'post', 'get', String( postId ), '--field=post_title' ) ).toBe( 'Their version' );
 

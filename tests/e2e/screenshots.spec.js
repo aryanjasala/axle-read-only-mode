@@ -1,6 +1,6 @@
 // Regenerates .wordpress-org/screenshot-N.png (readme.txt "== Screenshots ==" and README.md).
 // Run on demand: npm run screenshots
-const { test, expect, wp, wpEval, openEditor } = require( './utils' );
+const { test, expect, wp, wpEval, openEditor, EDITOR_NOTICE } = require( './utils' );
 const { prepareSite, shot } = require( './utils/media' );
 
 test.describe.serial( 'Screenshots', () => {
@@ -33,7 +33,7 @@ test.describe.serial( 'Screenshots', () => {
 
 	test( '1: the block editor during a freeze', async ( { page } ) => {
 		await openEditor( page, postId );
-		await expect( page.locator( '.components-notice' ).filter( { hasText: 'frozen for maintenance' } ) ).toBeVisible();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'frozen for maintenance' } ) ).toBeVisible();
 		await shot( page, 1 );
 	} );
 
