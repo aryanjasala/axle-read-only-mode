@@ -1,4 +1,4 @@
-// Network freezes on a multisite network. See playwright.multisite.config.js for how to run it.
+// Network freezes on a multisite network. See playwright.config.js in this folder for how to run it.
 const { test, expect, wp, wpEval } = require( '../e2e/utils' );
 const { expectNoSeriousA11yViolations } = require( '../e2e/utils/a11y' );
 const { BASE_URL } = require( '../e2e/utils/config' );

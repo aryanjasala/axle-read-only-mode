@@ -8,6 +8,9 @@
     "env:stop": "docker compose -f tests/e2e/env/docker-compose.yml down -v",
     "test:e2e": "playwright test",
     "test:e2e:legs": "bin/e2e-legs.sh",
+    "env:multisite:start": "docker compose -f tests/e2e-multisite/docker-compose.yml up -d",
+    "env:multisite:stop": "docker compose -f tests/e2e-multisite/docker-compose.yml down -v",
+    "test:e2e:multisite": "playwright test -c tests/e2e-multisite/playwright.config.js",
     "plugin-check": "bin/plugin-check.sh",
     "screenshots": "SCREENSHOTS=1 playwright test screenshots",
     "demo": "DEMO=1 playwright test demo"

@@ -1,6 +1,6 @@
 // End-to-end tests on a multisite network: network freezes, per-site freezes and the network log.
-// Start the network first: docker compose -f tests/e2e-multisite/docker-compose.yml up -d
-// Then: npx playwright test -c tests/e2e-multisite/playwright.config.js
+// Start the network first: npm run env:multisite:start
+// Then: npm run test:e2e:multisite (CI runs it on every leg, see .github/workflows/e2e-tests.yml)
 // The network lives on its own port (8921), apart from the single-site test site on 8911.
 const path = require( 'path' );
 
@@ -19,7 +19,11 @@ module.exports = defineConfig( {
 	retries: process.env.CI ? 1 : 0,
 	timeout: 90_000,
 	expect: { timeout: 10_000 },
-	reporter: [ [ 'list' ] ],
+	// The same folders as the single-site tests, which .gitignore and the CI artifact already cover.
+	outputDir: path.join( __dirname, '..', '..', 'test-results' ),
+	reporter: process.env.CI
+		? [ [ 'github' ], [ 'list' ], [ 'html', { open: 'never', outputFolder: path.join( __dirname, '..', '..', 'playwright-report' ) } ] ]
+		: [ [ 'list' ] ],
 	globalSetup: require.resolve( './global-setup.js' ),
 	use: {
 		baseURL: BASE_URL,
