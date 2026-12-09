@@ -73,6 +73,8 @@
 .axle-rom-check__text {
 	flex: 1 1 16em;
 	min-width: 0;
+	/* Task hook names have no spaces: let them wrap on a phone instead of widening the page. */
+	overflow-wrap: anywhere;
 }
 
 .axle-rom-check__text .axle-muted {
