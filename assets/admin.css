@@ -116,6 +116,23 @@
 	margin: 0 0 12px;
 }
 
+/* Orders that came through while shoppers already paying could finish. */
+.axle-rom-grace__orders {
+	margin: 8px 0 0;
+}
+
+.axle-rom-grace__orders li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	margin: 0 0 4px;
+}
+
+.axle-rom-grace > p.axle-muted {
+	margin: 4px 0 0;
+}
+
 /* A scroll box must also hold the absolutely placed screen-reader text of its cells, or older WordPress scrolls the whole page sideways. */
 .axle-rom-page .axle-scroll {
 	position: relative;

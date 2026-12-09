@@ -8,6 +8,7 @@
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
+use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\State;
@@ -35,14 +36,57 @@ final class Blocker {
 	private BlockedLog $log;
 
 	/**
+	 * Lets payments already under way finish.
+	 *
+	 * @var PaymentGrace|null
+	 */
+	private ?PaymentGrace $grace;
+
+	/**
 	 * Sets up the blocker.
 	 *
-	 * @param State      $state Saved freeze.
-	 * @param BlockedLog $log   Blocked attempts.
+	 * @param State             $state Saved freeze.
+	 * @param BlockedLog        $log   Blocked attempts.
+	 * @param PaymentGrace|null $grace Lets payments already under way finish.
 	 */
-	public function __construct( State $state, BlockedLog $log ) {
+	public function __construct( State $state, BlockedLog $log, ?PaymentGrace $grace = null ) {
 		$this->state = $state;
 		$this->log   = $log;
+		$this->grace = $grace;
+	}
+
+	/**
+	 * Whether a front-end request may be a payment that WooCommerce is not ready to look up yet.
+	 *
+	 * @return bool
+	 */
+	public function waits_for_woocommerce(): bool {
+		return $this->grace && $this->grace->waits_for_woocommerce();
+	}
+
+	/**
+	 * Lets a request through when it finishes paying for an order made before the freeze, during the grace window.
+	 *
+	 * @param string                $where   What would be blocked.
+	 * @param string                $source  front-end, ajax or rest.
+	 * @param string                $area    What the request would change.
+	 * @param \WP_REST_Request|null $request The REST request.
+	 * @return bool Whether it was let through.
+	 */
+	public function let_payment_finish( string $where, string $source, string $area, $request = null ): bool {
+		if ( ! $this->grace ) {
+			return false;
+		}
+
+		$order_id = $this->grace->paying_order( $source, $request );
+		if ( ! $order_id ) {
+			return false;
+		}
+
+		$this->grace->remember( $order_id );
+		$this->record_allowed( $where, $source, 'payment', $area );
+
+		return true;
 	}
 
 	/**
@@ -82,7 +126,7 @@ final class Blocker {
 	 *
 	 * @param string $where What was let through, e.g. "POST /?wc-api=wc_stripe".
 	 * @param string $source admin, ajax, rest or front-end.
-	 * @param string $via    settings (the allow-list) or code (a filter).
+	 * @param string $via    settings (the allow-list), code (a filter) or payment (a payment already under way when the freeze started).
 	 * @param string $area   What the request would have changed: content or code.
 	 */
 	public function record_allowed( string $where, string $source, string $via, string $area = Scopes::CONTENT ): void {
@@ -115,6 +159,11 @@ final class Blocker {
 	 * @param string $area   What the request would have changed: content or code.
 	 */
 	public function stop( string $where, string $source, string $area = Scopes::CONTENT ): void {
+		// A shopper or a payment provider finishing a payment that began before the freeze.
+		if ( 'admin' !== $source && $this->let_payment_finish( $where, $source, $area ) ) {
+			return;
+		}
+
 		// Admin-ajax actions have their own list, checked by AdminGuard before this runs.
 		$by_settings = 'ajax' !== $source && $this->state->allow_list()->matches_uri( self::uri() );
 

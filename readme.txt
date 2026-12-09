@@ -82,6 +82,12 @@ Every blocked attempt is listed: who tried, when, and what (a post save, an uplo
 * Write your own message for visitors, for example "We are moving servers. Back by 3 pm."
 * Freeze for an hour straight from the admin bar (under the site name), and unfreeze from the admin bar or the freeze screen.
 
+= Let shoppers who are already paying finish =
+
+A freeze that starts at 02:00 while three customers are on their bank's 3-D Secure page used to leave those orders at Pending payment all night. Now, for the first 10 minutes of a freeze, a payment that began before it can finish: the shopper coming back from the payment page, and the payment provider's webhook. New checkouts still wait.
+
+It knows WooCommerce's order-pay and order-received pages and any provider callback that carries the order key, and the webhooks of Stripe, WooPayments, PayPal Payments and PayPal Standard. Only orders made before the freeze and still waiting for payment get through. The status card lists the orders that came through, paid or not yet, with a link to each, and the blocked list marks them "Allowed: already paying". The 10 minutes are a hard limit, changed with a filter (60 at most, 0 turns it off). It reads orders through the WooCommerce order API, so it works with HPOS.
+
 = Keep what must keep working =
 
 A payment webhook, one form, a REST route, an AJAX action or one person may need to keep working during a freeze. **Tools > Read-Only Mode > Settings** has a "Keep these working while frozen" card for them, so you do not need code:
@@ -146,7 +152,7 @@ Admin-ajax requests are blocked unless they are known to be read-only. Add the a
 
 = How do I let a payment webhook or one form through? =
 
-Add its REST route, its path or its query argument (such as `?wc-api=`) on the Settings tab. Payment providers such as Stripe and PayPal retry a webhook that gets a "back soon" answer, so orders paid during a freeze usually arrive once it ends. Let a webhook through only if its provider does not retry.
+Add its REST route, its path or its query argument (such as `?wc-api=`) on the Settings tab. Payment providers such as Stripe and PayPal retry a webhook that gets a "back soon" answer, so orders paid during a freeze usually arrive once it ends. Let a webhook through only if its provider does not retry. Payments that were already under way when the freeze started can finish in its first 10 minutes without any of this.
 
 = Can someone keep working while the site is frozen? =
 

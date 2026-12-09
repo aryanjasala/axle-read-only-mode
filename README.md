@@ -42,6 +42,7 @@ When you move a site to a new server, or replace the live database with one from
 - **Block editor** disables Save and Publish and says why, including for people who already have it open
 - **REST and XML-RPC** writes get `423 Locked`. Reads still work
 - **Visitors** posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
+- **Shoppers already paying can finish**: for the first 10 minutes of a freeze, WooCommerce orders made before it can still be paid (the return from the payment page and the webhooks of Stripe, WooPayments and PayPal). New checkouts wait, and the status card lists the orders that came through. Works with HPOS
 - **WP-Cron** is held back and runs when the freeze ends
 - **End time**, schedule, +30 minutes and +1 hour, and quick freeze from the admin bar
 - **Allow-list**: keep a payment webhook, one form, a REST route, an AJAX action or a user working during a freeze, with suggestions for WooCommerce, Stripe and Gravity Forms. Requests let through are logged as allowed

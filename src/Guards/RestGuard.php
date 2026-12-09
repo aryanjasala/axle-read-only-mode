@@ -90,6 +90,10 @@ final class RestGuard implements Service {
 			return $result;
 		}
 
+		if ( $this->blocker->let_payment_finish( 'REST ' . $request->get_method() . ' ' . $request->get_route(), 'rest', $area, $request ) ) {
+			return $result;
+		}
+
 		$by_settings = $state->allow_list()->matches_route( $request->get_route() );
 
 		/**
