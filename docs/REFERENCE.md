@@ -4,7 +4,7 @@
 
 | Surface | During a freeze |
 | --- | --- |
-| wp-admin | Any POST, any link carrying a nonce, `post-new.php` and `upgrade.php` get `423`. Screens still open |
+| wp-admin | Any POST, any link carrying a nonce, `post-new.php` and `upgrade.php` get `423`. Screens still open, and so do searching, filtering, sorting and paging any list (Posts, Media, Comments, Users, other plugins' lists). Bulk actions, Empty Trash and Change role are still refused |
 | admin-ajax | Blocked unless the action only reads (heartbeat, media queries, link search, screen preferences and similar) |
 | REST API | `POST`, `PUT`, `PATCH`, `DELETE` get `423`. `GET` works. Saving editor preferences to `/wp/v2/users/me` is allowed, other profile changes are not |
 | Front end | Form posts (comments, checkouts, contact forms) get `503` with `Retry-After`. `wp-login.php` is never blocked |
@@ -149,6 +149,8 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_allow_rest_request` | filter | `( bool $allow, WP_REST_Request $request )`. Let one REST request through. Like the one above, it runs after the allow-list |
 | `axle_read_only_mode_read_only_routes` | filter | `( string[] $routes )`. REST route prefixes that only read even when called with POST. Default `/wp/v2/block-renderer/` |
 | `axle_read_only_mode_writing_screens` | filter | `( string[] $screens )`. Admin screens blocked even when only opened. Default `post-new.php` and `upgrade.php` |
+| `axle_read_only_mode_list_view` | filter | `( bool $view, string $pagenow )`. Whether a GET request carrying a nonce only asks a list for another view, so a freeze lets it through without logging it. Default true for a list table's own search, filter, sort or page form (`_wpnonce` with `_wp_http_referer`, the bulk action menus left at "Bulk actions", no button that acts). Return `false` to refuse one, or `true` for your plugin's own read-only GET form |
+| `axle_read_only_mode_list_action_fields` | filter | `( string[] $fields )`. Fields that make a list table's GET form change something, so a freeze refuses it. Default `delete_all`, `delete_all2` (Empty Trash, Empty Spam), `changeit`, `changeit2` (Change role), `found_post_id`, `parent_post_id` (attach and detach media) and `bulk_edit`. Add your list's own buttons that act |
 | `axle_read_only_mode_logged_visitors` | filter | `( int $limit )`. Anonymous blocked attempts logged per freeze. Default 10, `0` for none. Requests let through have their own limit |
 | `axle_read_only_mode_log_size` | filter | `( int $size )`. Entries the log keeps, blocked and allowed. Default 100 |
 | `axle_read_only_mode_history_size` | filter | `( int $size )`. Past freezes the history keeps. Default 10 |

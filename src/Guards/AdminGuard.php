@@ -18,6 +18,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * In wp-admin every change is a POST or a link carrying a nonce, so those
  * are blocked while reading screens and opening the editor still work.
+ * A list table's own search and filter form also carries a nonce, but only
+ * asks for another view, so it passes.
  * Admin-ajax is blocked unless the action is known to be read-only.
  */
 final class AdminGuard implements Service {
@@ -57,6 +59,13 @@ final class AdminGuard implements Service {
 	 * Admin screens that change something just by opening them.
 	 */
 	private const WRITING_SCREENS = array( 'post-new.php', 'upgrade.php' );
+
+	/**
+	 * Fields that make a list table's GET form change something instead of
+	 * showing another view: Empty Trash and Empty Spam, Change role,
+	 * attaching and detaching media, and Bulk edit.
+	 */
+	private const LIST_ACTION_FIELDS = array( 'delete_all', 'delete_all2', 'changeit', 'changeit2', 'found_post_id', 'parent_post_id', 'bulk_edit' );
 
 	/**
 	 * Stops requests.
@@ -112,7 +121,7 @@ final class AdminGuard implements Service {
 			return;
 		}
 
-		if ( 'POST' === Blocker::method() || Request::has( '_wpnonce' ) || Request::has( '_ajax_nonce' ) || in_array( $pagenow, $this->writing_screens(), true ) ) {
+		if ( $this->writes( (string) $pagenow ) ) {
 			$area = Scopes::admin_area(
 				(string) $pagenow,
 				$action,
@@ -126,6 +135,77 @@ final class AdminGuard implements Service {
 				$this->blocker->stop( Blocker::method() . ' ' . Blocker::uri(), 'admin', $area );
 			}
 		}
+	}
+
+	/**
+	 * Whether a wp-admin request would change something: a POST, a link or
+	 * form carrying a nonce, or a screen that writes when opened.
+	 *
+	 * @param string $pagenow Admin file, such as edit.php.
+	 * @return bool
+	 */
+	private function writes( string $pagenow ): bool {
+		if ( 'POST' === Blocker::method() || Request::has( '_ajax_nonce' ) || in_array( $pagenow, $this->writing_screens(), true ) ) {
+			return true;
+		}
+
+		return Request::has( '_wpnonce' ) && ! $this->is_list_view( $pagenow );
+	}
+
+	/**
+	 * Whether a GET request carrying a nonce is a list table asking for
+	 * another view: a search, a filter, a sort order or a page.
+	 *
+	 * List tables print their bulk nonce inside that form, so it arrives with
+	 * `_wpnonce` and `_wp_http_referer`, and with the bulk action menus left
+	 * at "Bulk actions". Links that change something carry the nonce without
+	 * the referer field. Forms that change something choose a bulk action or
+	 * press a button such as Empty Trash.
+	 *
+	 * @param string $pagenow Admin file, such as edit.php.
+	 * @return bool
+	 */
+	private function is_list_view( string $pagenow ): bool {
+		$view = 'GET' === Blocker::method()
+			&& Request::has( '_wp_http_referer' )
+			&& self::no_bulk_action( 'action' )
+			&& self::no_bulk_action( 'action2' )
+			&& array() === array_filter( $this->list_action_fields(), array( Request::class, 'has' ) );
+
+		/**
+		 * Filters whether a GET request carrying a nonce only asks a list for another view, so a freeze lets it through.
+		 *
+		 * Such requests are not logged. Return false to refuse one, or true for
+		 * a plugin's own read-only GET form that a freeze refuses.
+		 *
+		 * @param bool   $view    Whether it is a list table's own search, filter, sort or page form, with no bulk action chosen and no button that acts.
+		 * @param string $pagenow Admin file, such as edit.php.
+		 */
+		return (bool) apply_filters( 'axle_read_only_mode_list_view', $view, $pagenow );
+	}
+
+	/**
+	 * Whether a bulk action menu was left at "Bulk actions" (-1), left empty, or is not there.
+	 *
+	 * @param string $key action or action2.
+	 * @return bool
+	 */
+	private static function no_bulk_action( string $key ): bool {
+		return ! Request::has( $key ) || ( Request::has_text( $key ) && in_array( Request::text( $key ), array( '', '-1' ), true ) );
+	}
+
+	/**
+	 * Fields that make a list table's GET form change something.
+	 *
+	 * @return string[]
+	 */
+	private function list_action_fields(): array {
+		/**
+		 * Filters the fields that make a list table's GET form change something, so a freeze refuses it.
+		 *
+		 * @param string[] $fields Field names. Default the Empty Trash and Empty Spam buttons (delete_all, delete_all2), Change role (changeit, changeit2), attaching and detaching media (found_post_id, parent_post_id) and Bulk edit (bulk_edit).
+		 */
+		return array_map( 'strval', (array) apply_filters( 'axle_read_only_mode_list_action_fields', self::LIST_ACTION_FIELDS ) );
 	}
 
 	/**
