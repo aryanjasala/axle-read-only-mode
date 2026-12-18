@@ -4,7 +4,7 @@ const HEALTH = '/wp-admin/site-health.php';
 const FIXTURE = 'aro-e2e-constant.php';
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_constant' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_constant' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {

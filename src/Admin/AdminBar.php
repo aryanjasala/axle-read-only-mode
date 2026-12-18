@@ -58,7 +58,8 @@ final class AdminBar implements Service {
 		$can_manage = current_user_can( ToolsPage::capability() );
 
 		if ( ! $this->state->is_frozen() ) {
-			if ( $can_manage ) {
+			// A freeze set for later is on the screen. One click here must not replace it.
+			if ( $can_manage && ! $this->state->is_scheduled() ) {
 				$admin_bar->add_node(
 					array(
 						'parent' => 'site-name',

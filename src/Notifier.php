@@ -117,20 +117,21 @@ final class Notifier implements Service {
 	}
 
 	/**
-	 * A freeze started. A freeze set for later only starts when its time comes.
+	 * A freeze started. One set for later, or started by a plan, is told about once it is announced.
 	 *
 	 * @param array $freeze The freeze.
 	 */
 	public function on_started( $freeze ): void {
-		if ( (int) ( $freeze['start'] ?? 0 ) > time() ) {
+		$freeze = (array) $freeze;
+		if ( ! empty( $freeze['announce'] ) || (int) ( $freeze['start'] ?? 0 ) > time() ) {
 			return;
 		}
 
-		$this->send( 'started', (array) $freeze );
+		$this->send( 'started', $freeze );
 	}
 
 	/**
-	 * A scheduled freeze started.
+	 * A freeze set with "At" or on the Planned tab started. Either box, "A freeze starts" or "A scheduled freeze starts", sends one email.
 	 *
 	 * @param array $freeze The freeze.
 	 */
@@ -199,7 +200,10 @@ final class Notifier implements Service {
 		 * @param bool     $network Whether this is the network's freeze.
 		 */
 		$events = (array) apply_filters( 'axle_read_only_mode_notify_events', array_merge( $notify['events'], self::WARNINGS ), $network );
-		if ( ! in_array( $event, $events, true ) || ! $this->claim( $event ) ) {
+
+		// A scheduled freeze starting is a freeze starting too, so "A freeze starts" covers it. Both boxes send one email.
+		$wanted = in_array( $event, $events, true ) || ( 'scheduled_start' === $event && in_array( 'started', $events, true ) );
+		if ( ! $wanted || ! $this->claim( $event ) ) {
 			return false;
 		}
 
@@ -430,7 +434,7 @@ final class Notifier implements Service {
 				: __( 'Covers: every site on the network', 'axle-read-only-mode' );
 		}
 
-		if ( 'started' === $event && ! $network ) {
+		if ( in_array( $event, array( 'started', 'scheduled_start' ), true ) && ! $network ) {
 			$findings = Planner::findings( (int) ( $freeze['start'] ?? 0 ) );
 			if ( $findings ) {
 				$lines[] = '';

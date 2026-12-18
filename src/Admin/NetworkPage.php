@@ -310,7 +310,7 @@ final class NetworkPage implements Service {
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'The network is frozen', 'axle-read-only-mode' ); ?></h2>
 				<?php if ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-now="<?php echo esc_attr( (string) time() ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -574,10 +574,11 @@ final class NetworkPage implements Service {
 	private function render_history(): void {
 		$entries = $this->network->history->all();
 		$ended   = array(
-			'user'    => __( 'Unfrozen', 'axle-read-only-mode' ),
-			'cli'     => __( 'Unfrozen by WP-CLI', 'axle-read-only-mode' ),
-			'expired' => __( 'Ended on time', 'axle-read-only-mode' ),
-			'ability' => __( 'Unfrozen by an AI agent or app', 'axle-read-only-mode' ),
+			'user'     => __( 'Unfrozen', 'axle-read-only-mode' ),
+			'cli'      => __( 'Unfrozen by WP-CLI', 'axle-read-only-mode' ),
+			'replaced' => __( 'Replaced by a scheduled freeze', 'axle-read-only-mode' ),
+			'expired'  => __( 'Ended on time', 'axle-read-only-mode' ),
+			'ability'  => __( 'Unfrozen by an AI agent or app', 'axle-read-only-mode' ),
 		);
 		?>
 		<section class="axle-card axle-rom-history">
@@ -691,6 +692,15 @@ final class NetworkPage implements Service {
 		if ( 'no_sites' === $error ) {
 			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'Tick at least one site, or choose every site on the network.', 'axle-read-only-mode' ) );
 		}
+
+		$errors = array(
+			'start_past'        => __( 'Nothing was frozen. Choose a start time in the future, or choose Now.', 'axle-read-only-mode' ),
+			'already_frozen'    => __( 'Nothing changed: the network is already frozen. Add time or unfreeze it below.', 'axle-read-only-mode' ),
+			'already_scheduled' => __( 'Nothing changed: a network freeze is already scheduled. Cancel it below first to freeze now or at another time.', 'axle-read-only-mode' ),
+		);
+		if ( isset( $errors[ $error ] ) ) {
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $errors[ $error ] ) );
+		}
 	}
 
 	/**
@@ -736,12 +746,20 @@ final class NetworkPage implements Service {
 				break;
 
 			case 'freeze':
+				// A page from before this freeze was set must not replace it.
+				if ( $this->network->state->is_running() || $this->network->state->is_scheduled() ) {
+					$error = $this->network->state->is_running() ? 'already_frozen' : 'already_scheduled';
+					break;
+				}
+
 				$start = 0;
-				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) && '' !== sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) {
-					try {
-						$start = ( new \DateTimeImmutable( sanitize_text_field( wp_unslash( $_POST['start'] ) ), wp_timezone() ) )->getTimestamp();
-					} catch ( \Exception $e ) {
-						$start = 0;
+				if ( isset( $_POST['when'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) ) {
+					$start = isset( $_POST['start'] ) ? ToolsPage::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : 0;
+
+					// "At" with no time, or a time that has passed, would freeze the network now.
+					if ( $start <= time() ) {
+						$error = 'start_past';
+						break;
 					}
 				}
 

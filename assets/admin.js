@@ -20,14 +20,24 @@
 	document.querySelectorAll( '[data-axle-rom-end]' ).forEach( function ( element ) {
 		var end = Number( element.getAttribute( 'data-axle-rom-end' ) ) * 1000;
 		var label = element.getAttribute( 'data-axle-rom-label' );
+		// Counts on the server's clock, so a browser clock that runs fast cannot reload the page before the freeze has ended.
+		var now = Number( element.getAttribute( 'data-axle-rom-now' ) ) * 1000;
+		var offset = now ? now - Date.now() : 0;
+		var counted = false;
 		var timer;
 
 		function tick() {
-			var left = Math.max( 0, Math.round( ( end - Date.now() ) / 1000 ) );
+			var left = Math.max( 0, Math.round( ( end - ( Date.now() + offset ) ) / 1000 ) );
 			element.textContent = label.replace( '%s', format( left ) );
 
-			if ( left <= 0 ) {
-				window.clearInterval( timer );
+			if ( left > 0 ) {
+				counted = true;
+				return;
+			}
+
+			window.clearInterval( timer );
+			// Reload once, after counting down on this page, to show the screen without the freeze.
+			if ( counted ) {
 				window.setTimeout( function () {
 					window.location.reload();
 				}, 1500 );
@@ -37,6 +47,22 @@
 		tick();
 		timer = window.setInterval( tick, 1000 );
 	} );
+
+	// "At" needs a time, and "Now" needs none: the time field follows the choice.
+	var startField = document.getElementById( 'axle-rom-start' );
+	if ( startField && startField.form ) {
+		var whenChoices = startField.form.querySelectorAll( 'input[name="when"]' );
+		var followWhen = function () {
+			var later = startField.form.querySelector( 'input[name="when"][value="later"]:checked' );
+			startField.disabled = ! later;
+			startField.required = !! later;
+		};
+
+		whenChoices.forEach( function ( choice ) {
+			choice.addEventListener( 'change', followWhen );
+		} );
+		followWhen();
+	}
 
 	// "End when the smoke test passes" replaces the end time, so the length is switched off while it is ticked.
 	var untilGreen = document.getElementById( 'axle-rom-until-green' );

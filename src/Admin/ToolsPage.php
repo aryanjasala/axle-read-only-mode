@@ -12,13 +12,17 @@ use AryanX\Axle\ReadOnlyMode\BlockedLog;
 use AryanX\Axle\ReadOnlyMode\Checks;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
+use AryanX\Axle\ReadOnlyMode\Held;
+use AryanX\Axle\ReadOnlyMode\Guards\Blocker;
 use AryanX\Axle\ReadOnlyMode\History;
+use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 use AryanX\Axle\ReadOnlyMode\Settings;
 use AryanX\Axle\ReadOnlyMode\State;
+use AryanX\Axle\ReadOnlyMode\Waiting;
 use const AryanX\Axle\ReadOnlyMode\PLUGIN_FILE;
 use const AryanX\Axle\ReadOnlyMode\VERSION;
 
@@ -99,18 +103,45 @@ final class ToolsPage implements Service {
 	private ?Green $green;
 
 	/**
+	 * Lets shoppers who are already paying finish.
+	 *
+	 * @var PaymentGrace|null
+	 */
+	private ?PaymentGrace $grace;
+
+	/**
+	 * Comments kept during a freeze.
+	 *
+	 * @var Held|null
+	 */
+	private ?Held $held;
+
+	/**
+	 * People waiting to hear that a freeze ended.
+	 *
+	 * @var Waiting|null
+	 */
+	private ?Waiting $waiting;
+
+	/**
 	 * Sets up the screen.
 	 *
-	 * @param State        $state    Saved freeze.
-	 * @param Freezer      $freezer  Starts, extends and ends freezes.
-	 * @param BlockedLog   $log      Blocked attempts.
-	 * @param History      $history  Past freezes.
-	 * @param Settings     $settings This site's settings.
-	 * @param Checks       $checks   The "Before you freeze" checks.
-	 * @param Planner|null $planner  Planned freezes.
-	 * @param Green|null   $green    Freeze until green.
+	 * @param State             $state    Saved freeze.
+	 * @param Freezer           $freezer  Starts, extends and ends freezes.
+	 * @param BlockedLog        $log      Blocked attempts.
+	 * @param History           $history  Past freezes.
+	 * @param Settings          $settings This site's settings.
+	 * @param Checks            $checks   The "Before you freeze" checks.
+	 * @param Planner|null      $planner  Planned freezes.
+	 * @param Green|null        $green    Freeze until green.
+	 * @param PaymentGrace|null $grace    Lets shoppers who are already paying finish.
+	 * @param Held|null         $held     Comments kept during a freeze.
+	 * @param Waiting|null      $waiting  People waiting to hear that a freeze ended.
 	 */
-	public function __construct( State $state, Freezer $freezer, BlockedLog $log, History $history, Settings $settings, Checks $checks, ?Planner $planner = null, ?Green $green = null ) {
+	public function __construct( State $state, Freezer $freezer, BlockedLog $log, History $history, Settings $settings, Checks $checks, ?Planner $planner = null, ?Green $green = null, ?PaymentGrace $grace = null, ?Held $held = null, ?Waiting $waiting = null ) {
+		$this->held     = $held;
+		$this->waiting  = $waiting;
+		$this->grace    = $grace;
 		$this->green    = $green;
 		$this->planner  = $planner;
 		$this->checks   = $checks;
@@ -328,7 +359,7 @@ final class ToolsPage implements Service {
 				array(
 					'id'      => 'allow',
 					'title'   => __( 'What keeps working', 'axle-read-only-mode' ),
-					'content' => '<p>' . esc_html__( 'On the Settings tab, the allow-list names requests, ajax actions, paths and users that keep working during a freeze, such as a payment webhook. Emails tell you when a freeze starts, ends or is extended.', 'axle-read-only-mode' ) . '</p>',
+					'content' => '<p>' . esc_html__( 'On the Settings tab, the allow-list names requests, ajax actions, paths and users that keep working during a freeze, such as a payment webhook. With WooCommerce, payments that began before a freeze can finish during its first minutes without it. Emails tell you when a freeze starts, ends or is extended.', 'axle-read-only-mode' ) . '</p>',
 				),
 			)
 		);
@@ -470,11 +501,14 @@ final class ToolsPage implements Service {
 			return;
 		}
 		?>
-		<section class="axle-card axle-rom-start" aria-labelledby="axle-rom-start-title">
-			<div class="axle-card__head">
-				<h2 class="axle-card__title" id="axle-rom-start-title"><?php esc_html_e( 'Get started', 'axle-read-only-mode' ); ?></h2>
-				<?php Forms::button( admin_url( 'admin-post.php' ), self::ACTION, 'dismiss_start', __( 'Dismiss this card', 'axle-read-only-mode' ), 'link' ); ?>
-			</div>
+		<section class="axle-card axle-card--dismissible axle-rom-start" aria-labelledby="axle-rom-start-title">
+			<h2 class="axle-card__title" id="axle-rom-start-title"><?php esc_html_e( 'Get started', 'axle-read-only-mode' ); ?></h2>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<?php wp_nonce_field( self::ACTION ); ?>
+				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
+				<input type="hidden" name="task" value="dismiss_start">
+				<?php AxleUi::dismiss_button(); ?>
+			</form>
 			<ol class="axle-steps">
 				<?php foreach ( $steps as $step ) : ?>
 					<li class="axle-step">
@@ -534,6 +568,7 @@ final class ToolsPage implements Service {
 		}
 
 		$this->render_stats();
+		$this->render_held();
 		$this->render_blocked();
 		?>
 
@@ -659,7 +694,7 @@ final class ToolsPage implements Service {
 			<div class="axle-card__head">
 				<h2 class="axle-card__title"><?php esc_html_e( 'The network froze this site', 'axle-read-only-mode' ); ?></h2>
 				<?php if ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-now="<?php echo esc_attr( (string) time() ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -677,6 +712,9 @@ final class ToolsPage implements Service {
 				?>
 			</p>
 			<p><?php esc_html_e( 'A network freeze applies on every site it covers. It cannot be lifted from a site, and it overrides anything set here.', 'axle-read-only-mode' ); ?></p>
+			<?php if ( $this->grace && $this->grace->until() ) : ?>
+				<dl class="axle-facts"><?php $this->render_grace(); ?></dl>
+			<?php endif; ?>
 			<?php if ( current_user_can( NetworkPage::capability() ) ) : ?>
 				<div class="axle-actions"><a class="button" href="<?php echo esc_url( NetworkPage::page_url() ); ?>"><?php esc_html_e( 'Manage in Network Admin', 'axle-read-only-mode' ); ?></a></div>
 			<?php endif; ?>
@@ -709,7 +747,7 @@ final class ToolsPage implements Service {
 					);
 					?>
 				<?php elseif ( $state['end'] ) : ?>
-					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
+					<span class="axle-badge axle-badge--info axle-rom-countdown" role="timer" data-axle-rom-end="<?php echo esc_attr( (string) $state['end'] ); ?>" data-axle-rom-now="<?php echo esc_attr( (string) time() ); ?>" data-axle-rom-label="<?php /* translators: %s: time left, e.g. 1:23:45. */ esc_attr_e( 'Ends in %s', 'axle-read-only-mode' ); ?>">
 						<?php
 						/* translators: %s: time left, e.g. "2 hours". */
 						echo esc_html( sprintf( __( 'Ends in %s', 'axle-read-only-mode' ), human_time_diff( time(), (int) $state['end'] ) ) );
@@ -778,6 +816,7 @@ final class ToolsPage implements Service {
 					<dt><?php esc_html_e( 'Can still edit', 'axle-read-only-mode' ); ?></dt>
 					<dd><?php echo esc_html( implode( ', ', wp_list_pluck( $exempt, 'display_name' ) ) ); ?></dd>
 				<?php endif; ?>
+				<?php $this->render_grace(); ?>
 			</dl>
 
 			<div class="axle-actions">
@@ -795,6 +834,65 @@ final class ToolsPage implements Service {
 				?>
 			</div>
 		</section>
+		<?php
+	}
+
+	/**
+	 * Prints the facts about shoppers who were already paying: until when they
+	 * can finish, and the orders that came through.
+	 */
+	private function render_grace(): void {
+		$until = $this->grace ? $this->grace->until() : 0;
+		if ( ! $this->grace || ! $until ) {
+			return;
+		}
+
+		$orders = $this->grace->listed();
+		?>
+		<dt><?php esc_html_e( 'Shoppers already paying', 'axle-read-only-mode' ); ?></dt>
+		<dd class="axle-rom-grace">
+			<?php
+			if ( $this->grace->open() ) {
+				printf(
+					/* translators: %s: when the grace window ends, such as "in 8 minutes". */
+					esc_html__( 'Orders already in payment when the freeze started can still finish. The window closes %s. New checkouts wait.', 'axle-read-only-mode' ),
+					wp_kses( AxleUi::relative_time( $until ), Html::allowed() )
+				);
+			} else {
+				printf(
+					/* translators: %s: when the grace window ended, such as "5 minutes ago". */
+					esc_html__( 'The window for orders already in payment when the freeze started closed %s. Every checkout waits now.', 'axle-read-only-mode' ),
+					wp_kses( AxleUi::relative_time( $until ), Html::allowed() )
+				);
+			}
+			?>
+			<?php if ( $orders ) : ?>
+				<ul class="axle-rom-grace__orders">
+					<?php foreach ( $orders as $order ) : ?>
+						<li>
+							<a href="<?php echo esc_url( $order['url'] ); ?>">
+								<?php
+								/* translators: %s: order number. */
+								echo esc_html( sprintf( __( 'Order #%s', 'axle-read-only-mode' ), $order['number'] ) );
+								?>
+							</a>
+							<?php
+							if ( $order['paid'] ) {
+								self::badge( 'good', __( 'Paid', 'axle-read-only-mode' ) );
+							} else {
+								self::badge( 'warning', __( 'Not paid yet', 'axle-read-only-mode' ) );
+							}
+							?>
+							<span class="axle-muted"><?php echo esc_html( $order['status'] ); ?></span>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+			<?php elseif ( $this->grace->open() ) : ?>
+				<p class="axle-muted"><?php esc_html_e( 'No payment has come through yet.', 'axle-read-only-mode' ); ?></p>
+			<?php else : ?>
+				<p class="axle-muted"><?php esc_html_e( 'No payment came through in that time.', 'axle-read-only-mode' ); ?></p>
+			<?php endif; ?>
+		</dd>
 		<?php
 	}
 
@@ -962,10 +1060,11 @@ final class ToolsPage implements Service {
 				<div class="axle-empty"><p><?php esc_html_e( 'Nothing yet. Attempts to save, upload, comment or submit a form will be listed here, so you know what to redo on the new server.', 'axle-read-only-mode' ); ?></p></div>
 			<?php else : ?>
 				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Blocked requests', 'axle-read-only-mode' ); ?>">
-				<table class="widefat striped">
+				<?php // Core's list-table markup: at 782 px and below each row folds to its time, with a toggle for the rest. ?>
+				<table class="wp-list-table widefat striped table-view-list axle-rom-blocked-list">
 					<thead>
 						<tr>
-							<th scope="col"><?php esc_html_e( 'When', 'axle-read-only-mode' ); ?></th>
+							<th scope="col" class="column-primary"><?php esc_html_e( 'When', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Who', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Where', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Affects', 'axle-read-only-mode' ); ?></th>
@@ -976,16 +1075,80 @@ final class ToolsPage implements Service {
 					<tbody>
 						<?php foreach ( $entries as $entry ) : ?>
 							<tr>
-								<td><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?></td>
-								<td><?php echo esc_html( '' !== BlockedLog::who( $entry ) ? BlockedLog::who( $entry ) : __( 'Visitor', 'axle-read-only-mode' ) ); ?></td>
-								<td><?php echo esc_html( self::source_label( (string) $entry['source'] ) ); ?></td>
-								<td><?php echo esc_html( isset( $entry['area'] ) ? Scopes::area_label( (string) $entry['area'] ) : '-' ); ?></td>
-								<td><?php self::result_badge( $entry ); ?></td>
-								<td><code><?php echo esc_html( $entry['where'] ); ?></code></td>
+								<td class="column-primary"><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?><?php AxleUi::toggle_row(); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Who', 'axle-read-only-mode' ); ?>"><?php echo esc_html( '' !== BlockedLog::who( $entry ) ? BlockedLog::who( $entry ) : __( 'Visitor', 'axle-read-only-mode' ) ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Where', 'axle-read-only-mode' ); ?>"><?php echo esc_html( self::source_label( (string) $entry['source'] ) ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Affects', 'axle-read-only-mode' ); ?>"><?php echo esc_html( isset( $entry['area'] ) ? Scopes::area_label( (string) $entry['area'] ) : '-' ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Result', 'axle-read-only-mode' ); ?>"><?php self::result_badge( $entry ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Request', 'axle-read-only-mode' ); ?>"><code class="axle-code"><?php echo esc_html( $entry['where'] ); ?></code></td>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
 				</table>
+				</div>
+			<?php endif; ?>
+		</section>
+		<?php
+	}
+
+	/**
+	 * Prints the comments kept during the freeze, and the people waiting to hear it ended.
+	 */
+	private function render_held(): void {
+		$entries = $this->held ? $this->held->all() : array();
+		$waiting = $this->waiting ? $this->waiting->count() : 0;
+		if ( ! $entries && ! $waiting ) {
+			return;
+		}
+
+		?>
+		<section class="axle-card axle-rom-held">
+			<div class="axle-card__head">
+				<h2 class="axle-card__title">
+					<?php
+					/* translators: %d: number of comments. */
+					echo esc_html( sprintf( __( 'Comments held (%d)', 'axle-read-only-mode' ), count( $entries ) ) );
+					?>
+				</h2>
+			</div>
+			<?php if ( $waiting ) : ?>
+				<p class="axle-muted">
+					<?php
+					/* translators: %d: number of people. */
+					echo esc_html( sprintf( _n( '%d person asked to be emailed when the freeze ends.', '%d people asked to be emailed when the freeze ends.', $waiting, 'axle-read-only-mode' ), $waiting ) );
+					?>
+				</p>
+			<?php endif; ?>
+			<?php if ( $entries ) : ?>
+				<p><?php esc_html_e( 'Visitors who commented during the freeze were told it is saved. They are posted as normal comments, with your moderation and spam checks, shortly after the freeze ends.', 'axle-read-only-mode' ); ?></p>
+				<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'Held comments', 'axle-read-only-mode' ); ?>">
+				<table class="wp-list-table widefat striped table-view-list axle-rom-held-list">
+					<thead>
+						<tr>
+							<th scope="col" class="column-primary"><?php esc_html_e( 'When', 'axle-read-only-mode' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'From', 'axle-read-only-mode' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'On', 'axle-read-only-mode' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'Comment', 'axle-read-only-mode' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ( $entries as $entry ) : ?>
+							<?php $post = get_post( (int) ( $entry['post'] ?? 0 ) ); ?>
+							<tr>
+								<td class="column-primary"><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?><?php AxleUi::toggle_row(); ?></td>
+								<td data-colname="<?php esc_attr_e( 'From', 'axle-read-only-mode' ); ?>"><?php echo esc_html( (string) ( $entry['author'] ?? '' ) ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'On', 'axle-read-only-mode' ); ?>"><?php echo esc_html( $post ? get_the_title( $post ) : '-' ); ?></td>
+								<td data-colname="<?php esc_attr_e( 'Comment', 'axle-read-only-mode' ); ?>"><?php echo esc_html( wp_trim_words( (string) ( $entry['content'] ?? '' ), 20 ) ); ?></td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+				</div>
+				<div class="axle-actions">
+					<?php if ( ! $this->state->is_frozen() ) : ?>
+						<?php $this->render_button( 'replay_held', __( 'Post them now', 'axle-read-only-mode' ), 'primary' ); ?>
+					<?php endif; ?>
+					<?php $this->render_button( 'discard_held', __( 'Discard all', 'axle-read-only-mode' ), 'secondary' ); ?>
 				</div>
 			<?php endif; ?>
 		</section>
@@ -1021,7 +1184,12 @@ final class ToolsPage implements Service {
 			return;
 		}
 
-		self::badge( 'good', 'code' === ( $entry['via'] ?? '' ) ? __( 'Allowed by code', 'axle-read-only-mode' ) : __( 'Allowed', 'axle-read-only-mode' ) );
+		$labels = array(
+			'code'    => __( 'Allowed by code', 'axle-read-only-mode' ),
+			'payment' => __( 'Allowed: already paying', 'axle-read-only-mode' ),
+		);
+
+		self::badge( 'good', $labels[ $entry['via'] ?? '' ] ?? __( 'Allowed', 'axle-read-only-mode' ) );
 	}
 
 	/**
@@ -1032,6 +1200,7 @@ final class ToolsPage implements Service {
 		$ended   = array(
 			'user'          => __( 'Unfrozen', 'axle-read-only-mode' ),
 			'cli'           => __( 'Unfrozen by WP-CLI', 'axle-read-only-mode' ),
+			'replaced'      => __( 'Replaced by a scheduled freeze', 'axle-read-only-mode' ),
 			'expired'       => __( 'Ended on time', 'axle-read-only-mode' ),
 			'ability'       => __( 'Unfrozen by an AI agent or app', 'axle-read-only-mode' ),
 			'green'         => __( 'Smoke test passed', 'axle-read-only-mode' ),
@@ -1099,21 +1268,30 @@ final class ToolsPage implements Service {
 	private function render_notices(): void {
 		$done     = Request::key( 'axle_rom_done' );
 		$messages = array(
-			'frozen'    => __( 'The site is frozen.', 'axle-read-only-mode' ),
-			'scheduled' => __( 'Freeze scheduled.', 'axle-read-only-mode' ),
-			'unfrozen'  => __( 'The site is unfrozen.', 'axle-read-only-mode' ),
-			'extended'  => __( 'Freeze extended.', 'axle-read-only-mode' ),
-			'retested'  => __( 'Asked Axle Smoke Test for another run. The freeze ends when one passes.', 'axle-read-only-mode' ),
-			'saved'     => __( 'Settings saved.', 'axle-read-only-mode' ),
-			'added'     => __( 'Entry added to the allow-list.', 'axle-read-only-mode' ),
+			'frozen'           => __( 'The site is frozen.', 'axle-read-only-mode' ),
+			'scheduled'        => __( 'Freeze scheduled.', 'axle-read-only-mode' ),
+			'unfrozen'         => __( 'The site is unfrozen.', 'axle-read-only-mode' ),
+			'extended'         => __( 'Freeze extended.', 'axle-read-only-mode' ),
+			'retested'         => __( 'Asked Axle Smoke Test for another run. The freeze ends when one passes.', 'axle-read-only-mode' ),
+			'saved'            => __( 'Settings saved.', 'axle-read-only-mode' ),
+			'added'            => __( 'Entry added to the allow-list.', 'axle-read-only-mode' ),
+			'replayed'         => __( 'Held comments were posted. They follow your comment moderation settings.', 'axle-read-only-mode' ),
+			'discarded'        => __( 'Held comments discarded.', 'axle-read-only-mode' ),
+			'nothing_replayed' => __( 'Nothing was posted. The site may still be frozen, or the posts no longer take comments.', 'axle-read-only-mode' ),
 		);
 
 		$editing  = Request::int( 'axle_rom_editing' );
 		$error    = Request::key( 'axle_rom_error' );
 		$plan_say = PlansView::messages();
 
-		if ( 'no_smoke_test' === $error ) {
-			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ) );
+		$errors = array(
+			'no_smoke_test'     => __( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ),
+			'start_past'        => __( 'Nothing was frozen. Choose a start time in the future, or choose Now.', 'axle-read-only-mode' ),
+			'already_frozen'    => __( 'Nothing changed: the site is already frozen. Add time or unfreeze it below.', 'axle-read-only-mode' ),
+			'already_scheduled' => __( 'Nothing changed: a freeze is already scheduled. Cancel it below first to freeze now or at another time.', 'axle-read-only-mode' ),
+		);
+		if ( isset( $errors[ $error ] ) ) {
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $errors[ $error ] ) );
 		}
 		if ( isset( $plan_say['error'][ $error ] ) ) {
 			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $plan_say['error'][ $error ] ) );
@@ -1198,6 +1376,20 @@ final class ToolsPage implements Service {
 				}
 				break;
 
+			case 'replay_held':
+				if ( $this->held && ! $this->state->is_frozen() ) {
+					$result = $this->held->replay();
+					$done   = $result['posted'] ? 'replayed' : 'nothing_replayed';
+				}
+				break;
+
+			case 'discard_held':
+				if ( $this->held ) {
+					$this->held->discard( isset( $_POST['held_id'] ) ? sanitize_key( wp_unslash( $_POST['held_id'] ) ) : '' );
+					$done = 'discarded';
+				}
+				break;
+
 			case 'dismiss_start':
 				update_user_meta( get_current_user_id(), self::DISMISSED_META, 1 );
 				$done = '';
@@ -1221,6 +1413,12 @@ final class ToolsPage implements Service {
 				break;
 
 			case 'quick_freeze':
+				// A link or form from before this freeze was set must not replace it.
+				$error = $this->busy();
+				if ( '' !== $error ) {
+					break;
+				}
+
 				// One click, no question: counted before the freeze starts, and said in the notice after.
 				$editing = count( $this->checks->editors( get_current_user_id() ) );
 				$this->freezer->freeze( array( 'minutes' => $minutes ? $minutes : Freezer::default_duration() ) );
@@ -1228,6 +1426,11 @@ final class ToolsPage implements Service {
 				break;
 
 			case 'freeze':
+				$error = $this->busy();
+				if ( '' !== $error ) {
+					break;
+				}
+
 				$until_green = ! empty( $_POST['until_green'] );
 				if ( $until_green && ! Green::available() ) {
 					$error = 'no_smoke_test';
@@ -1235,8 +1438,14 @@ final class ToolsPage implements Service {
 				}
 
 				$start = 0;
-				if ( isset( $_POST['when'], $_POST['start'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) ) {
-					$start = self::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) );
+				if ( isset( $_POST['when'] ) && 'later' === sanitize_key( wp_unslash( $_POST['when'] ) ) ) {
+					$start = isset( $_POST['start'] ) ? self::parse_start( sanitize_text_field( wp_unslash( $_POST['start'] ) ) ) : 0;
+
+					// "At" with no time, or a time that has passed, would freeze the site now. Plans refuse that too.
+					if ( $start <= time() ) {
+						$error = 'start_past';
+						break;
+					}
 				}
 
 				$this->freezer->freeze(
@@ -1256,19 +1465,60 @@ final class ToolsPage implements Service {
 				break;
 		}
 
-		$back = 'GET' === ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ? wp_get_referer() : false;
+		$back = '' === $error ? self::back_to( $task ) : '';
 		wp_safe_redirect(
-			$back ? $back : add_query_arg(
+			'' !== $back ? $back : add_query_arg(
 				array_filter(
 					array(
 						'axle_rom_done'    => $done,
 						'axle_rom_error'   => $error,
 						'axle_rom_editing' => $editing,
-					) 
+					)
 				),
-				self::page_url( $tab ) 
-			) 
+				self::page_url( $tab )
+			)
 		);
 		exit;
+	}
+
+	/**
+	 * Why a new freeze cannot start from the screen or the admin bar: one is already running or scheduled.
+	 *
+	 * The form and the quick freeze only show when neither is, so this catches
+	 * a page or a link from before. WP-CLI `on --replace` can still carry a
+	 * running freeze on.
+	 *
+	 * @return string An error code, or an empty string when a freeze can start.
+	 */
+	private function busy(): string {
+		if ( $this->state->is_running() ) {
+			return 'already_frozen';
+		}
+
+		return $this->state->is_scheduled() ? 'already_scheduled' : '';
+	}
+
+	/**
+	 * Where an admin bar link returns to: the page it was clicked on.
+	 *
+	 * "Unfreeze now" and "Add 30 minutes" in the admin bar keep you where you
+	 * were working. The quick freeze comes to this screen, because its notice
+	 * says who it interrupted and offers Undo. Buttons on this screen post, and
+	 * links on it (Undo) come back to it, so both get their notice here.
+	 *
+	 * @param string $task The task that ran.
+	 * @return string The address to return to, or an empty string for this screen.
+	 */
+	private static function back_to( string $task ): string {
+		if ( 'GET' !== Blocker::method() || ! in_array( $task, array( 'unfreeze', 'extend' ), true ) ) {
+			return '';
+		}
+
+		$referer = wp_get_referer();
+		if ( ! $referer || false !== strpos( $referer, 'page=' . self::SLUG ) ) {
+			return '';
+		}
+
+		return $referer;
 	}
 }

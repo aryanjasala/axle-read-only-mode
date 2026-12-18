@@ -69,6 +69,7 @@ final class HeadsUp implements Service {
 					'start'  => (int) $own['start'],
 					'area'   => (string) $own['area'],
 					'reason' => (string) $own['reason'],
+					'exempt' => array_map( 'intval', (array) $own['exempt'] ),
 					'plan'   => array(),
 				);
 			}
@@ -80,6 +81,7 @@ final class HeadsUp implements Service {
 							'start'  => (int) $plan['start'],
 							'area'   => (string) $plan['area'],
 							'reason' => (string) $plan['reason'],
+							'exempt' => array_map( 'intval', (array) $plan['exempt'] ),
 							'plan'   => $plan,
 						);
 					}
@@ -91,7 +93,8 @@ final class HeadsUp implements Service {
 				if ( $candidate['start'] - $now > $lead || ( $next && $next['start'] <= $candidate['start'] ) ) {
 					continue;
 				}
-				if ( $candidate['plan'] && in_array( get_current_user_id(), $candidate['plan']['exempt'], true ) ) {
+				// People who keep working through the freeze need no countdown, whichever way it was scheduled.
+				if ( in_array( get_current_user_id(), $candidate['exempt'], true ) ) {
 					continue;
 				}
 				$next = $candidate;

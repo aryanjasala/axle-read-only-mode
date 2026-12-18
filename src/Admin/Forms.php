@@ -57,11 +57,13 @@ final class Forms {
 						<fieldset class="axle-rom-scopes">
 							<legend class="screen-reader-text"><?php esc_html_e( 'What to freeze', 'axle-read-only-mode' ); ?></legend>
 							<?php foreach ( Scopes::all() as $slug => $scope ) : ?>
-								<label class="axle-rom-scope">
-									<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" <?php checked( Scopes::default_scope(), $slug ); ?>>
-									<strong><?php echo esc_html( $scope['label'] ); ?></strong>
-									<span class="description"><?php echo esc_html( $scope['description'] ); ?></span>
-								</label>
+								<div class="axle-choice axle-rom-scope">
+									<label>
+										<input type="radio" name="freeze_scope" value="<?php echo esc_attr( $slug ); ?>" aria-describedby="<?php echo esc_attr( 'axle-rom-scope-' . $slug . '-description' ); ?>" <?php checked( Scopes::default_scope(), $slug ); ?>>
+										<strong><?php echo esc_html( $scope['label'] ); ?></strong>
+									</label>
+									<p class="description" id="<?php echo esc_attr( 'axle-rom-scope-' . $slug . '-description' ); ?>"><?php echo esc_html( $scope['description'] ); ?></p>
+								</div>
 							<?php endforeach; ?>
 						</fieldset>
 					</td>
@@ -74,7 +76,7 @@ final class Forms {
 							<label><input type="radio" name="when" value="now" checked> <?php esc_html_e( 'Now', 'axle-read-only-mode' ); ?></label><br>
 							<label><input type="radio" name="when" value="later"> <?php esc_html_e( 'At', 'axle-read-only-mode' ); ?></label>
 							<label class="screen-reader-text" for="axle-rom-start"><?php esc_html_e( 'Start time', 'axle-read-only-mode' ); ?></label>
-							<input type="datetime-local" id="axle-rom-start" name="start">
+							<input type="datetime-local" id="axle-rom-start" name="start" min="<?php echo esc_attr( wp_date( 'Y-m-d\TH:i' ) ); ?>">
 							<p class="description">
 								<?php
 								/* translators: %s: site time zone. */

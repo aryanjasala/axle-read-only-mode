@@ -360,7 +360,7 @@ final class AllowListTest extends TestCase {
 
 		$this->assertCount( 3, $this->options[ BlockedLog::OPTION ] );
 		$this->assertSame( 1, $log->count() );
-		$this->assertSame( 2, $log->count_allowed() );
+		$this->assertSame( 5, $log->count_allowed(), 'Every request is counted, also the ones the log leaves out.' );
 	}
 
 	public function test_the_log_keeps_twenty_five_allowed_requests_by_default(): void {

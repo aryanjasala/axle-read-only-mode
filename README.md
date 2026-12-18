@@ -33,22 +33,25 @@ When you move a site to a new server, or replace the live database with one from
 
 ## Features
 
-- **Check before freezing**: a "Before you freeze" card shows who has a post open in the editor, scheduled posts and tasks due during the freeze, and WooCommerce orders waiting for payment. It updates as you change the length, start or scope, and it only informs
-- **Freeze until green**: with Axle Smoke Test active, a freeze can end when the smoke test passes instead of at a time. It asks Smoke Test for a run, ends on the first green result, and stays on after a red one, with the reason on the status card and in an email. Smoke Test can roll an update back inside it. A hard limit (two hours by default) ends it with a warning, so a stuck run cannot freeze the site forever
-- **Planned freezes with a heads-up**: plan a freeze for later, once or every week on chosen days. From 15 minutes before (you choose), everyone who is writing sees a countdown in wp-admin and in the block editor, and people with a post open can get an email. The plan starts on the first request after its time, even when WP-Cron is late, and the check before freezing runs again at the start
-- **Nothing typed during a freeze is lost**: in the block editor your changes wait in the browser, and are saved when the freeze ends, unless the post changed on the server meanwhile. Then you see both versions and choose. The classic editor keeps its form
-- **Freeze part of the site**: Everything (the default), Content only (settings, plugins, themes and updates keep working) or Settings and code only (editors and visitors keep working)
-- **wp-admin** still opens, but saves, uploads, settings and plugin changes are refused
-- **Block editor** disables Save and Publish and says why, including for people who already have it open
-- **REST and XML-RPC** writes get `423 Locked`. Reads still work
-- **Visitors** posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
-- **WP-Cron** is held back and runs when the freeze ends
-- **End time**, schedule, +30 minutes and +1 hour, and quick freeze from the admin bar
-- **Allow-list**: keep a payment webhook, one form, a REST route, an AJAX action or a user working during a freeze, with suggestions for WooCommerce, Stripe and Gravity Forms. Requests let through are logged as allowed
-- **Multisite**: freeze the whole network or chosen sites from Network Admin, while each site can still freeze itself. A network freeze shows as "frozen by the network" on every site
-- **Email** when a freeze starts, ends, ends by itself, is extended or a scheduled freeze starts. Off by default
-- **Site Health** check for a freeze that ran past its end time, has no end after 6 hours, or is forced by wp-config.php
-- **Blocked attempts** listed (who, when, what), and the last ten freezes kept
+- Check before freezing: a "Before you freeze" card shows who has a post open in the editor, scheduled posts and tasks due during the freeze, and WooCommerce orders waiting for payment. It updates as you change the length, start or scope, and it only informs
+- Freeze until green: with Axle Smoke Test active, a freeze can end when the smoke test passes instead of at a time. It asks Smoke Test for a run, ends on the first green result, and stays on after a red one, with the reason on the status card and in an email. Smoke Test can roll an update back inside it. A hard limit (two hours by default) ends it with a warning, so a stuck run cannot freeze the site forever
+- Planned freezes with a heads-up: plan a freeze for later, once or every week on chosen days. From 15 minutes before (you choose), everyone who is writing sees a countdown in wp-admin and in the block editor, and people with a post open can get an email. The plan starts on the first request after its time, even when WP-Cron is late, and the check before freezing runs again at the start
+- Nothing typed during a freeze is lost: in the block editor your changes wait in the browser, and are saved when the freeze ends, unless the post changed on the server meanwhile. Then you see both versions and choose. The classic editor keeps its form
+- Freeze part of the site: Everything (the default), Content only (settings, plugins, themes and updates keep working) or Settings and code only (editors and visitors keep working)
+- wp-admin still opens, but saves, uploads, settings and plugin changes are refused
+- Block editor disables Save and Publish and says why, including for people who already have it open
+- REST and XML-RPC writes get `423 Locked`. Reads still work
+- Visitors posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
+- Comments kept, then posted: turn on "Save comments from visitors" in Settings and a comment sent during a freeze is saved, the visitor is told so, and it is posted as a normal comment (moderation and spam checks apply) shortly after the freeze ends. A list on the screen shows what is waiting, with Post them now and Discard all
+- Blocked people are told: a signed-in person whose save was refused gets an "Email me when the freeze ends" link on the refusal page, and one email when the site is open again
+- Shoppers already paying can finish: for the first 10 minutes of a freeze, WooCommerce orders made before it can still be paid (the return from the payment page and the webhooks of Stripe, WooPayments and PayPal). New checkouts wait, and the status card lists the orders that came through. Works with HPOS
+- WP-Cron is held back and runs when the freeze ends
+- End time, schedule, +30 minutes and +1 hour, and quick freeze from the admin bar
+- Allow-list: keep a payment webhook, one form, a REST route, an AJAX action or a user working during a freeze, with suggestions for WooCommerce, Stripe and Gravity Forms. Requests let through are logged as allowed
+- Multisite: freeze the whole network or chosen sites from Network Admin, while each site can still freeze itself. A network freeze shows as "frozen by the network" on every site
+- Email when a freeze starts, ends, ends by itself, is extended or a scheduled freeze starts. Off by default
+- Site Health check for a freeze that ran past its end time, has no end after 6 hours, or is forced by wp-config.php
+- Blocked attempts listed (who, when, what), and the last ten freezes kept
 - Logging in always works, so an admin can always unfreeze
 
 ## Install
@@ -159,7 +162,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-category-tag-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Category & Tag Trash](https://github.com/aryanjasala/axle-category-tag-trash) | A trash for categories, tags and custom terms, with undo and full restore |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-block-restore/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Block Restore](https://github.com/aryanjasala/axle-block-restore) | Restore a single block from an old revision, not the whole post |
 | <img src="https://raw.githubusercontent.com/aryanjasala/activity-log-with-undo/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Activity Log with Undo](https://github.com/aryanjasala/activity-log-with-undo) | An activity log where every change you can reverse has an Undo button |
-| <img src="https://raw.githubusercontent.com/aryanjasala/agent-governance/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Agent Governance](https://github.com/aryanjasala/agent-governance) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-agent-approvals/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Agent Approvals](https://github.com/aryanjasala/axle-agent-approvals) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-ai-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle AI Guard](https://github.com/aryanjasala/axle-ai-guard) | See and control every AI call your plugins make: cost, data sent, budgets and a kill switch |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-config-sync/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Config Sync](https://github.com/aryanjasala/axle-config-sync) | Keep settings in git, diff them against the live site, apply with a preview and undo |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-leftovers/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Leftovers](https://github.com/aryanjasala/axle-leftovers) | Find what deleted plugins and themes left behind, see who owns it and why, and clean it up with undo |
@@ -167,11 +170,12 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-review/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Review](https://github.com/aryanjasala/axle-review) | Share drafts through private links, collect outside feedback as block Notes, and know when an approval is out of date |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-runtime-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Runtime Doctor](https://github.com/aryanjasala/axle-runtime-doctor) | Check OPcache coverage, the object cache, PHP support and limits, cron and more, with the fix for your host |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-smoke-test/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Smoke Test](https://github.com/aryanjasala/axle-smoke-test) | Check key pages after every update or deploy, see what broke and roll it back |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Trash](https://github.com/aryanjasala/axle-trash) | Everything WordPress deletes for good goes to a trash first, and comes back with its original ID |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Doctor](https://github.com/aryanjasala/block-doctor) | Scan the site for broken blocks and fix them in bulk, with undo. See which posts use each block before you switch a plugin off |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-theme-ops/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Theme Ops](https://github.com/aryanjasala/block-theme-ops) | Find Site Editor changes that override your theme files, see the diff, reset them, send them to Git, move them to another site or lock them |
 | <img src="https://raw.githubusercontent.com/aryanjasala/role-right-sizer/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Role Right-Sizer](https://github.com/aryanjasala/role-right-sizer) | Recommends the smallest role each user needs, from what they actually do |
 | <img src="https://raw.githubusercontent.com/aryanjasala/update-rehearsal/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Update Rehearsal](https://github.com/aryanjasala/update-rehearsal) | Try plugin, theme, core and PHP updates, a new plugin, or life without one, on a disposable copy of your site in WordPress Playground first |
-| <img src="https://raw.githubusercontent.com/aryanjasala/user-session-manager/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [User Session Manager](https://github.com/aryanjasala/user-session-manager) | See every device signed in, sign out one, and limit sessions per role |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-sessions/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Sessions](https://github.com/aryanjasala/axle-sessions) | See every device signed in, sign out one, and limit sessions per role |
 
 ## License
 

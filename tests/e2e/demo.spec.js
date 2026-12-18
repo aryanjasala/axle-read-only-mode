@@ -3,7 +3,7 @@ const { test, expect, wp, openEditor, EDITOR_NOTICE } = require( './utils' );
 const { prepareSite, recordDemo } = require( './utils/media' );
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {

@@ -7,6 +7,8 @@
  * - Keeps what you type during a freeze: a copy waits in this browser, and when
  *   the freeze ends it is saved, unless the post changed on the server meanwhile.
  *   Then both versions are shown and you choose. Nothing is overwritten silently.
+ *   The copy belongs to this site and this person, and is dropped after a few
+ *   days. A copy from an earlier visit only goes into the editor when you say so.
  */
 ( function ( wp, $, settings ) {
 	'use strict';
@@ -22,6 +24,7 @@
 	var countdown;
 	var storeTimer;
 	var resolving = false;
+	var keptThisVisit = false;
 
 	function select( store ) {
 		return wp.data.select( store );
@@ -39,16 +42,66 @@
 
 	/* The copy that waits in this browser. */
 
+	var PREFIX = 'axle-read-only-mode:';
+	var MAX_AGE = ( Number( settings.keepDays ) || 7 ) * 86400000;
+
 	function key() {
-		return 'axle-read-only-mode:post:' + select( 'core/editor' ).getCurrentPostId();
+		return PREFIX + ( settings.site || 1 ) + ':' + ( settings.user || 0 ) + ':post:' + select( 'core/editor' ).getCurrentPostId();
 	}
 
-	function readCopy() {
+	function parse( value ) {
 		try {
-			return JSON.parse( window.localStorage.getItem( key() ) || 'null' );
+			return JSON.parse( value || 'null' );
 		} catch ( error ) {
 			return null;
 		}
+	}
+
+	function fresh( copy ) {
+		return !! copy && Date.now() - Number( copy.time || 0 ) < MAX_AGE;
+	}
+
+	/**
+	 * Drops copies that are too old, and moves a copy kept before copies had
+	 * a site and a person to its new name. On a network that old copy cannot
+	 * be told apart from another site's, so it is dropped.
+	 */
+	function tidy() {
+		var legacy = PREFIX + 'post:' + select( 'core/editor' ).getCurrentPostId();
+		var old;
+		var name;
+		var i;
+
+		try {
+			old = parse( window.localStorage.getItem( legacy ) );
+			if ( old ) {
+				window.localStorage.removeItem( legacy );
+				if ( ! settings.multisite && fresh( old ) && ! window.localStorage.getItem( key() ) ) {
+					window.localStorage.setItem( key(), JSON.stringify( old ) );
+				}
+			}
+
+			for ( i = window.localStorage.length - 1; i >= 0; i-- ) {
+				name = window.localStorage.key( i );
+				if ( name && 0 === name.indexOf( PREFIX ) && ! fresh( parse( window.localStorage.getItem( name ) ) ) ) {
+					window.localStorage.removeItem( name );
+				}
+			}
+		} catch ( error ) {
+			// Storage is blocked. Nothing was kept, so nothing to tidy.
+		}
+	}
+
+	function readCopy() {
+		var copy;
+
+		try {
+			copy = parse( window.localStorage.getItem( key() ) );
+		} catch ( error ) {
+			return null;
+		}
+
+		return fresh( copy ) ? copy : null;
 	}
 
 	function writeCopy( copy ) {
@@ -86,6 +139,7 @@
 		storeTimer = window.setTimeout( function () {
 			if ( frozen && select( 'core/editor' ).isEditedPostDirty() ) {
 				writeCopy( snapshot() );
+				keptThisVisit = true;
 			}
 		}, 800 );
 	}
@@ -128,10 +182,15 @@
 		} );
 	}
 
-	function bring( copy ) {
+	/**
+	 * Puts the kept copy in the editor. Without `chosen` it only does so when
+	 * the editor holds no changes of its own, which is the case right after a
+	 * freeze ends with the copy already open.
+	 */
+	function bring( copy, chosen ) {
 		var editor = select( 'core/editor' );
 
-		if ( editor.isEditedPostDirty() ) {
+		if ( editor.isEditedPostDirty() && ! chosen ) {
 			return;
 		}
 
@@ -144,13 +203,27 @@
 		window.location.reload();
 	}
 
-	function resolve() {
+	function discard() {
+		clearCopy();
+		dispatch( 'core/notices' ).removeNotice( CHOICE );
+	}
+
+	/**
+	 * A freeze ended and a copy waits.
+	 *
+	 * @param {boolean} earlier Whether the copy is from an earlier visit: then
+	 *                          nothing goes into the editor until the person chooses.
+	 */
+	function resolve( earlier ) {
 		var copy = readCopy();
 		var editor = select( 'core/editor' );
 
 		if ( ! copy || resolving ) {
 			return;
 		}
+
+		// A copy this page did not keep is from an earlier visit, however the freeze ended.
+		earlier = earlier || ! keptThisVisit;
 
 		if ( ! editor.isEditedPostDirty() && copy.content === editor.getEditedPostContent() && copy.title === editor.getEditedPostAttribute( 'title' ) ) {
 			clearCopy();
@@ -161,25 +234,54 @@
 
 		serverModified()
 			.then( function ( modified ) {
+				var when = new Date( copy.time ).toLocaleString();
+				var saved = new Date( modified + 'Z' ).toLocaleString();
+
+				if ( earlier ) {
+					notify(
+						'warning',
+						modified === copy.base ? strings.earlier.replace( '%s', when ) : strings.earlierChanged.replace( '%1$s', when ).replace( '%2$s', saved ),
+						CHOICE,
+						[
+							{
+								label: strings.keepMine,
+								onClick: function () {
+									bring( copy, true );
+									if ( frozen ) {
+										// Still frozen: the copy is in the editor now, kept again, and saved when the freeze ends.
+										dispatch( 'core/notices' ).removeNotice( CHOICE );
+										keepEdits();
+										return;
+									}
+									return save();
+								},
+							},
+							{ label: strings.useSaved, onClick: discard },
+						]
+					);
+					return;
+				}
+
 				if ( modified === copy.base ) {
 					bring( copy );
 					return save();
 				}
 
 				bring( copy );
-				var when = new Date( copy.time ).toLocaleString();
-				notify(
-					'warning',
-					strings.conflict.replace( '%1$s', when ).replace( '%2$s', new Date( modified + 'Z' ).toLocaleString() ),
-					CHOICE,
-					[
-						{ label: strings.keepMine, onClick: save },
-						{ label: strings.useSaved, onClick: useSaved },
-					]
-				);
+				notify( 'warning', strings.conflict.replace( '%1$s', when ).replace( '%2$s', saved ), CHOICE, [
+					{ label: strings.keepMine, onClick: save },
+					{ label: strings.useSaved, onClick: useSaved },
+				] );
 			} )
 			.catch( function () {
-				notify( 'error', strings.failed, CHOICE, [ { label: strings.saveNow, onClick: resolve } ] );
+				notify( 'error', strings.failed, CHOICE, [
+					{
+						label: strings.saveNow,
+						onClick: function () {
+							resolve( earlier );
+						},
+					},
+				] );
 			} )
 			.then( function () {
 				resolving = false;
@@ -227,7 +329,7 @@
 			editor.unlockPostAutosaving( LOCK );
 			notices.removeNotice( LOCK );
 			frozen = false;
-			resolve();
+			resolve( false );
 		}
 
 		frozen = !! message;
@@ -291,10 +393,11 @@
 		apply( settings.message );
 		headsUp( settings.upcoming );
 
-		if ( ! settings.message ) {
-			// A copy from an earlier visit waits until the post is loaded.
-			whenLoaded( resolve );
-		}
+		// A copy from an earlier visit waits until the post is loaded, then asks first.
+		whenLoaded( function () {
+			tidy();
+			resolve( true );
+		} );
 
 		$( document ).on( 'heartbeat-send', function ( event, data ) {
 			data.axle_read_only_mode = 1;

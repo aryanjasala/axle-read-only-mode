@@ -4,7 +4,7 @@ const PAGE = '/wp-admin/tools.php?page=axle-read-only-mode';
 const MU = 'aro-e2e-smoketest.php';
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_asks' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_asks' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {

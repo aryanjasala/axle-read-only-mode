@@ -18,9 +18,10 @@ defined( 'ABSPATH' ) || exit;
 final class RestGuard implements Service {
 
 	/**
-	 * REST routes that use POST without saving anything.
+	 * REST routes that use POST without saving anything: block previews, and
+	 * FacetWP's product and post filters, which post on every click.
 	 */
-	private const READ_ONLY_ROUTES = array( '/wp/v2/block-renderer/' );
+	private const READ_ONLY_ROUTES = array( '/wp/v2/block-renderer/', '/facetwp/v1/refresh' );
 
 	/**
 	 * Stops requests.
@@ -67,7 +68,7 @@ final class RestGuard implements Service {
 		/**
 		 * Filters the REST routes that only read, even when called with POST.
 		 *
-		 * @param string[] $routes Route prefixes. Default /wp/v2/block-renderer/.
+		 * @param string[] $routes Route prefixes. Default /wp/v2/block-renderer/ and /facetwp/v1/refresh.
 		 */
 		foreach ( (array) apply_filters( 'axle_read_only_mode_read_only_routes', self::READ_ONLY_ROUTES ) as $route ) {
 			if ( 0 === strpos( $request->get_route(), $route ) ) {
@@ -86,6 +87,10 @@ final class RestGuard implements Service {
 		// A freeze that does not cover this route's area leaves it alone, and does not log it.
 		$area = Scopes::rest_area( $request->get_route(), $request->get_method() );
 		if ( ! $state->freezes( $area ) ) {
+			return $result;
+		}
+
+		if ( $this->blocker->let_payment_finish( 'REST ' . $request->get_method() . ' ' . $request->get_route(), 'rest', $area, $request ) ) {
 			return $result;
 		}
 

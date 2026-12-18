@@ -71,6 +71,17 @@ final class Request {
 	}
 
 	/**
+	 * Whether a query argument is there as one value, not a list.
+	 *
+	 * @param string $key Argument name.
+	 * @return bool
+	 */
+	public static function has_text( string $key ): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
+		return isset( $_GET[ $key ] ) && is_string( $_GET[ $key ] );
+	}
+
+	/**
 	 * A value from the query or the posted form, as a key. WordPress fills
 	 * $_REQUEST from both.
 	 *
@@ -88,6 +99,22 @@ final class Request {
 	}
 
 	/**
+	 * A value from the query or the posted form as plain text, keeping its case. For values such as order keys.
+	 *
+	 * @param string $key Field name.
+	 * @return string An empty string when it is missing or not a string.
+	 */
+	public static function field_text( string $key ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
+		if ( ! isset( $_REQUEST[ $key ] ) || ! is_string( $_REQUEST[ $key ] ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
+		return sanitize_text_field( wp_unslash( $_REQUEST[ $key ] ) );
+	}
+
+	/**
 	 * Whether the query or the posted form has a field at all, even empty.
 	 *
 	 * @param string $key Field name.
@@ -96,5 +123,24 @@ final class Request {
 	public static function has_field( string $key ): bool {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
 		return isset( $_REQUEST[ $key ] );
+	}
+
+	/**
+	 * A posted value that is kept, not acted on: a visitor's comment held during a freeze.
+	 *
+	 * Visitor forms carry no nonce. The value is only saved, run through
+	 * `wp_kses_data()`, and shown escaped.
+	 *
+	 * @param string $key Field name.
+	 * @return string An empty string when it is missing or not a string.
+	 */
+	public static function posted( string $key ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
+		if ( ! isset( $_POST[ $key ] ) || ! is_string( $_POST[ $key ] ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
+		return trim( wp_kses_data( wp_unslash( $_POST[ $key ] ) ) );
 	}
 }

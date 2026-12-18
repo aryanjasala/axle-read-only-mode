@@ -5,7 +5,7 @@ const PAGE = '/wp-admin/tools.php?page=axle-read-only-mode';
 const FIXTURE = 'aro-e2e-abilities.php';
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {
@@ -118,6 +118,8 @@ test.describe( 'Axle Read-Only Mode', () => {
 
 		const log = JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_log" ) );' ) );
 		expect( log.filter( ( entry ) => ! entry.user ) ).toHaveLength( 10 );
+		// The list keeps the first few visitors, the count has every attempt.
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'Blocked so far:             15' );
 		expect( log.map( ( entry ) => entry.where ).join( ' ' ) ).not.toContain( '?email=' );
 		expect( log[ 0 ] ).toMatchObject( { user: 1, source: 'rest' } );
 
@@ -269,6 +271,99 @@ test.describe( 'Axle Read-Only Mode', () => {
 		wp( 'axle-read-only-mode', 'off' );
 		await tick();
 		expect( await locked() ).toBe( false );
+	} );
+
+	test( 'the mini cart and product filters keep working for visitors, and are not logged', async ( { browser } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		const page = await visitor.newPage();
+
+		expect( ( await page.request.post( '/?wc-ajax=get_refreshed_fragments' ) ).status() ).toBe( 200 );
+		expect( ( await page.request.post( '/?wc-ajax=get_variation', { form: { product_id: '1' } } ) ).status() ).toBe( 200 );
+		expect( ( await page.request.post( '/index.php?rest_route=/facetwp/v1/refresh', { data: {} } ) ).status() ).not.toBe( 423 );
+
+		const checkout = await page.request.post( '/?wc-ajax=checkout', { form: { billing_email: 'sam@example.com' } } );
+		expect( ( await checkout.json() ).result ).toBe( 'failure' );
+		await visitor.close();
+
+		const log = JSON.parse( wp( 'axle-read-only-mode', 'log', '--format=json' ) );
+		expect( log.map( ( entry ) => entry.where ) ).toEqual( [ 'POST /' ] );
+	} );
+
+	test( 'running `on` twice changes nothing, and --replace carries the freeze on', async ( { rest } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--reason=First run' );
+		await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Blocked edit' } );
+		const start = Number( wpEval( 'echo get_option( "axle_read_only_mode_state" )["start"];' ) );
+
+		expect( () => wp( 'axle-read-only-mode', 'on', '--minutes=90', '--reason=Second run' ) ).toThrow( /already frozen/ );
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'Reason: First run' );
+
+		expect( wp( 'axle-read-only-mode', 'on', '--minutes=90', '--reason=Second run', '--replace' ) ).toContain( 'Reason: Second run' );
+		expect( Number( wpEval( 'echo get_option( "axle_read_only_mode_state" )["start"];' ) ) ).toBe( start );
+		expect( wp( 'axle-read-only-mode', 'log', '--format=count' ) ).toBe( '1' );
+
+		wp( 'axle-read-only-mode', 'off' );
+		const history = JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_history" ) );' ) );
+		expect( history ).toHaveLength( 1 );
+		expect( history[ 0 ] ).toMatchObject( { start, reason: 'Second run', blocked: 1 } );
+	} );
+
+	test( 'planning the next freeze keeps the list of what the last one blocked', async ( { page, rest } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
+		await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Redo me on the new server' } );
+		wp( 'axle-read-only-mode', 'off' );
+
+		await page.goto( PAGE );
+		await page.getByLabel( 'At', { exact: true } ).check();
+		await page.getByLabel( 'Start time' ).fill( wpEval( "echo wp_date( 'Y-m-d\\TH:i', time() + 2 * HOUR_IN_SECONDS );" ) );
+		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
+
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Freeze scheduled.' );
+		await expect( page.locator( '.axle-rom-blocked h2' ) ).toHaveText( 'Blocked during the last freeze (1)' );
+		await expect( page.locator( '.axle-rom-blocked' ) ).toContainText( `REST POST /wp/v2/posts/${ postId }` );
+		// One click in the admin bar cannot replace the scheduled freeze.
+		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode-quick' ) ).toHaveCount( 0 );
+	} );
+
+	test( '"At" with no time freezes nothing and says why', async ( { page } ) => {
+		await page.goto( PAGE );
+		await expect( page.getByLabel( 'Start time' ) ).toBeDisabled();
+		await page.getByLabel( 'At', { exact: true } ).check();
+		await expect( page.getByLabel( 'Start time' ) ).toBeEnabled();
+		// Past the browser's own check, as a script or an old browser would send it.
+		await page.getByLabel( 'Start time' ).evaluate( ( field ) => ( field.required = false ) );
+		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
+
+		await expect( page.locator( '.notice-error' ) ).toContainText( 'Nothing was frozen. Choose a start time in the future' );
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toBe( 'Not frozen.' );
+	} );
+
+	test( '"Unfreeze now" in the admin bar keeps you on the page you were on', async ( { page } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
+		const permalink = wp( 'post', 'list', `--post__in=${ postId }`, '--field=url' );
+		await page.goto( permalink );
+
+		await page.locator( '#wp-admin-bar-axle-read-only-mode' ).hover();
+		await page.locator( '#wp-admin-bar-axle-read-only-mode-unfreeze a' ).click();
+
+		await expect( page ).toHaveURL( permalink );
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toBe( 'Not frozen.' );
+	} );
+
+	test( 'a browser clock that runs fast does not reload the screen before the freeze ends', async ( { page } ) => {
+		wpEval( '$s = array( "active" => true, "start" => time() - 60, "end" => time() + 90 ); update_option( "axle_read_only_mode_state", $s );' );
+		// This browser's clock is two minutes ahead of the server.
+		await page.addInitScript( () => {
+			const now = Date.now.bind( Date );
+			Date.now = () => now() + 120000;
+		} );
+		let loads = 0;
+		page.on( 'load', () => loads++ );
+
+		await page.goto( PAGE );
+		await expect( page.locator( '.axle-rom-countdown' ) ).toHaveText( /^Ends in 1:[0-3]\d$/ );
+		await page.waitForTimeout( 3000 );
+		expect( loads ).toBe( 1 );
 	} );
 
 	test( 'scheduled freezes start later, expired freezes end on their own, WP-CLI works', async ( { page } ) => {

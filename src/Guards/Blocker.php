@@ -8,9 +8,12 @@
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
+use AryanX\Axle\ReadOnlyMode\Held;
+use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\State;
+use AryanX\Axle\ReadOnlyMode\Waiting;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -35,14 +38,66 @@ final class Blocker {
 	private BlockedLog $log;
 
 	/**
+	 * Lets payments already under way finish.
+	 *
+	 * @var PaymentGrace|null
+	 */
+	private ?PaymentGrace $grace;
+
+	/**
+	 * Keeps comments sent during the freeze.
+	 *
+	 * @var Held|null
+	 */
+	private ?Held $held;
+
+	/**
 	 * Sets up the blocker.
 	 *
-	 * @param State      $state Saved freeze.
-	 * @param BlockedLog $log   Blocked attempts.
+	 * @param State             $state Saved freeze.
+	 * @param BlockedLog        $log   Blocked attempts.
+	 * @param PaymentGrace|null $grace Lets payments already under way finish.
+	 * @param Held|null         $held  Keeps comments sent during the freeze.
 	 */
-	public function __construct( State $state, BlockedLog $log ) {
+	public function __construct( State $state, BlockedLog $log, ?PaymentGrace $grace = null, ?Held $held = null ) {
 		$this->state = $state;
 		$this->log   = $log;
+		$this->grace = $grace;
+		$this->held  = $held;
+	}
+
+	/**
+	 * Whether a front-end request may be a payment that WooCommerce is not ready to look up yet.
+	 *
+	 * @return bool
+	 */
+	public function waits_for_woocommerce(): bool {
+		return $this->grace && $this->grace->waits_for_woocommerce();
+	}
+
+	/**
+	 * Lets a request through when it finishes paying for an order made before the freeze, during the grace window.
+	 *
+	 * @param string                $where   What would be blocked.
+	 * @param string                $source  front-end, ajax or rest.
+	 * @param string                $area    What the request would change.
+	 * @param \WP_REST_Request|null $request The REST request.
+	 * @return bool Whether it was let through.
+	 */
+	public function let_payment_finish( string $where, string $source, string $area, $request = null ): bool {
+		if ( ! $this->grace ) {
+			return false;
+		}
+
+		$order_id = $this->grace->paying_order( $source, $request );
+		if ( ! $order_id ) {
+			return false;
+		}
+
+		$this->grace->remember( $order_id );
+		$this->record_allowed( $where, $source, 'payment', $area );
+
+		return true;
 	}
 
 	/**
@@ -82,7 +137,7 @@ final class Blocker {
 	 *
 	 * @param string $where What was let through, e.g. "POST /?wc-api=wc_stripe".
 	 * @param string $source admin, ajax, rest or front-end.
-	 * @param string $via    settings (the allow-list) or code (a filter).
+	 * @param string $via    settings (the allow-list), code (a filter) or payment (a payment already under way when the freeze started).
 	 * @param string $area   What the request would have changed: content or code.
 	 */
 	public function record_allowed( string $where, string $source, string $via, string $area = Scopes::CONTENT ): void {
@@ -115,6 +170,11 @@ final class Blocker {
 	 * @param string $area   What the request would have changed: content or code.
 	 */
 	public function stop( string $where, string $source, string $area = Scopes::CONTENT ): void {
+		// A shopper or a payment provider finishing a payment that began before the freeze.
+		if ( 'admin' !== $source && $this->let_payment_finish( $where, $source, $area ) ) {
+			return;
+		}
+
 		// Admin-ajax actions have their own list, checked by AdminGuard before this runs.
 		$by_settings = 'ajax' !== $source && $this->state->allow_list()->matches_uri( self::uri() );
 
@@ -150,8 +210,32 @@ final class Blocker {
 			wp_send_json( $woo, 200 );
 		}
 
+		// A comment is kept and posted when the freeze ends, so the visitor is told it is saved, not refused.
+		if ( $this->held && 'front-end' === $source && $this->held->capture( self::method(), self::uri() ) ) {
+			wp_die(
+				esc_html( $this->held->message() ),
+				esc_html__( 'Comment saved', 'axle-read-only-mode' ),
+				array(
+					'response'  => 202,
+					'back_link' => true,
+				)
+			);
+		}
+
+		$message = '<p>' . esc_html( $visitor ? $this->state->visitor_message() : $this->state->message() ) . '</p>';
+		if ( ! $visitor && in_array( $source, array( 'admin', 'front-end' ), true ) && Waiting::offered( get_current_user_id() ) ) {
+			// Someone who was refused can ask to hear when it is over.
+			$message .= '<p><a href="' . esc_url( Waiting::url() ) . '">' . esc_html__( 'Email me when the freeze ends', 'axle-read-only-mode' ) . '</a></p>';
+		}
+
 		wp_die(
-			esc_html( $visitor ? $this->state->visitor_message() : $this->state->message() ),
+			wp_kses(
+				$message,
+				array(
+					'p' => array(),
+					'a' => array( 'href' => array() ),
+				)
+			),
 			esc_html( $visitor ? __( 'Back soon', 'axle-read-only-mode' ) : __( 'Site frozen', 'axle-read-only-mode' ) ),
 			array(
 				'response'  => $visitor ? 503 : 423,
