@@ -100,6 +100,20 @@ final class Plugin {
 	private PaymentGrace $grace;
 
 	/**
+	 * Comments kept during a freeze.
+	 *
+	 * @var Held
+	 */
+	private Held $held;
+
+	/**
+	 * People waiting to hear that a freeze ended.
+	 *
+	 * @var Waiting
+	 */
+	private Waiting $waiting;
+
+	/**
 	 * The network's freeze, history and log. Null on a single site.
 	 *
 	 * @var Network|null
@@ -139,6 +153,26 @@ final class Plugin {
 		$this->checks   = new Checks();
 		$this->planner  = Planner::for_site( $this->freezer, $this->state );
 		$this->grace    = new PaymentGrace( $this->state );
+		$this->held     = new Held( $this->state, $this->settings );
+		$this->waiting  = new Waiting( $this->state );
+	}
+
+	/**
+	 * Comments kept during a freeze, for other plugins.
+	 *
+	 * @return Held
+	 */
+	public function held(): Held {
+		return $this->held;
+	}
+
+	/**
+	 * People who asked to hear when a freeze ends, for other plugins.
+	 *
+	 * @return Waiting
+	 */
+	public function waiting(): Waiting {
+		return $this->waiting;
 	}
 
 	/**
@@ -249,7 +283,9 @@ final class Plugin {
 		$services = array(
 			$this->log,
 			$this->planner,
-			new ToolsPage( $this->state, $this->freezer, $this->log, $this->history, $this->settings, $this->checks, $this->planner, $this->green, $this->grace ),
+			$this->held,
+			$this->waiting,
+			new ToolsPage( $this->state, $this->freezer, $this->log, $this->history, $this->settings, $this->checks, $this->planner, $this->green, $this->grace, $this->held, $this->waiting ),
 			new AdminBar( $this->state ),
 			new EditorLock( $this->state, $heads_up ),
 			$heads_up,
@@ -263,7 +299,7 @@ final class Plugin {
 		}
 
 		if ( $this->state->is_frozen() ) {
-			$blocker  = new Blocker( $this->state, $this->log, $this->grace );
+			$blocker  = new Blocker( $this->state, $this->log, $this->grace, $this->held );
 			$services = array_merge(
 				$services,
 				array(
@@ -280,7 +316,7 @@ final class Plugin {
 		}
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
-			\WP_CLI::add_command( 'axle-read-only-mode', new Command( $this->state, $this->freezer, $this->log, $this->network, $this->settings, new SiteHealth( $this->state, $this->network, $this->settings, $this->planner ), $this->checks, $this->planner, $this->green, $this->grace ) );
+			\WP_CLI::add_command( 'axle-read-only-mode', new Command( $this->state, $this->freezer, $this->log, $this->network, $this->settings, new SiteHealth( $this->state, $this->network, $this->settings, $this->planner ), $this->checks, $this->planner, $this->green, $this->grace, $this->held, $this->waiting ) );
 		}
 	}
 }

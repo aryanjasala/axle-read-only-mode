@@ -73,6 +73,14 @@ The admin screens, REST API, XML-RPC, block editor, abilities, visitor submissio
 
 Every blocked attempt is listed: who tried, when, and what (a post save, an upload, a REST request, a contact form). After the move you know exactly which edits to redo on the new server. The last ten freezes are kept too, with how many attempts each one blocked. The count includes every attempt, also when a busy store refuses hundreds of checkouts and the list keeps only the first few visitors. Planning the next freeze keeps the list until that freeze starts, and requests that only read, such as the WooCommerce mini cart or a product filter, never fill it.
 
+= Comments sent during a freeze are kept =
+
+Turn on "Save comments from visitors" in the Settings tab and a comment sent during a freeze is saved instead of refused. The visitor is told it is saved. A few seconds after the freeze ends it is posted as a normal comment, under your moderation and spam rules. A list on the screen shows what is waiting, with Post them now and Discard all, and `wp axle-read-only-mode held` does the same. Off by default. The name, email address and text are kept only until the comment is posted, discarded or 30 days pass, and the WordPress privacy tools export and erase them by email address.
+
+= Blocked people hear when it ends =
+
+A signed-in person whose save is refused sees an "Email me when the freeze ends" link on the refusal page. One click, and they get one email when the site is open again. Their user ID is kept until then, and nothing is sent to anyone who did not ask.
+
 = Freeze safely =
 
 * Pick an end time and the freeze ends by itself. A deploy script that fails halfway cannot leave the site frozen for days.
@@ -195,6 +203,10 @@ It needs Axle Smoke Test, which runs the checks. Without it the option is greyed
 = Can an AI agent freeze or unfreeze the site? =
 
 No. On WordPress 6.9 and later the plugin registers abilities that only read: the freeze status, the planned freezes and the allow-list. Freezing, unfreezing, extending and planning happen in wp-admin or with WP-CLI. During a freeze, abilities from other plugins that write are refused.
+
+= Does it keep what visitors send during a freeze? =
+
+Only comments, and only when you turn on "Save comments from visitors" in Settings. They are posted when the freeze ends. Other forms are still refused with your message, and a form plugin can keep its own with `axle_read_only_mode_replay_held`. Forms and checkouts cannot be replayed safely by this plugin, so they are listed in the blocked list instead.
 
 = Does it send email? =
 

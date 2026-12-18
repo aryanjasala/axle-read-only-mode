@@ -12,6 +12,7 @@ use AryanX\Axle\ReadOnlyMode\Admin\ToolsPage;
 use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
+use AryanX\Axle\ReadOnlyMode\Waiting;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -121,6 +122,10 @@ final class AdminGuard implements Service {
 
 		// The freeze's own controls must keep working, or nobody could unfreeze.
 		if ( 'admin-post.php' === $pagenow && ToolsPage::ACTION === $action ) {
+			return;
+		}
+		// Asking to be emailed when the freeze ends changes nothing but that person's own wait.
+		if ( 'admin-post.php' === $pagenow && Waiting::ACTION === $action ) {
 			return;
 		}
 		if ( 'edit.php' === $pagenow && is_network_admin() && NetworkPage::ACTION === $action ) {

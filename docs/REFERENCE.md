@@ -7,7 +7,7 @@
 | wp-admin | Any POST, any link carrying a nonce, `post-new.php` and `upgrade.php` get `423`. Screens still open, and so do searching, filtering, sorting and paging any list (Posts, Media, Comments, Users, other plugins' lists). Bulk actions, Empty Trash and Change role are still refused |
 | admin-ajax | Blocked unless the action only reads (heartbeat, media queries, link search, screen preferences, and live search and product filters on the front end: SearchWP and Relevanssi live search, Ajax Search Lite, JetSmartFilters, HUSKY) |
 | REST API | `POST`, `PUT`, `PATCH`, `DELETE` get `423`. `GET` works. Saving editor preferences to `/wp/v2/users/me` is allowed, other profile changes are not. Block previews and FacetWP filters (`/facetwp/v1/refresh`) only read, so they work |
-| Front end | Form posts (comments, checkouts, contact forms) get `503` with `Retry-After`. `wp-login.php` is never blocked. The WooCommerce mini cart (`?wc-ajax=get_refreshed_fragments`) and variation lookups (`?wc-ajax=get_variation`) are sent as POST but only read, so they keep working and are not logged |
+| Front end | Form posts (comments, checkouts, contact forms) get `503` with `Retry-After`. With "Save comments from visitors" on, a comment is kept and the visitor gets `202` and a message that it is saved. `wp-login.php` is never blocked. The WooCommerce mini cart (`?wc-ajax=get_refreshed_fragments`) and variation lookups (`?wc-ajax=get_variation`) are sent as POST but only read, so they keep working and are not logged |
 | XML-RPC | Off |
 | WP-Cron | Held back (optional) |
 | Automatic updates | Off |
@@ -109,6 +109,25 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | Hook | Type | Use |
 | --- | --- | --- |
 | `axle_read_only_mode_default_duration` | filter | `( int $minutes )`. Length when none is given: the admin bar quick freeze, `wp axle-read-only-mode on` and the PHP API. Also preselected on the screen. Default 60, `0` for no end |
+| `axle_read_only_mode_hold_submissions` | filter | `( bool $enabled )`. Whether visitor comments sent during a freeze are kept and posted when it ends. Default: the "Save comments from visitors" setting, off until turned on |
+| `axle_read_only_mode_hold_setting_saved` | action | `( bool $hold, bool $network )`. After that setting is saved |
+| `axle_read_only_mode_held_message` | filter | `( string $message )`. What a visitor reads when their comment was kept |
+| `axle_read_only_mode_held_limit` | filter | `( int $limit )`. How many comments are kept at most. Default 200 |
+| `axle_read_only_mode_held_retention_days` | filter | `( int $days )`. How long an unposted comment is kept. Default 30, at least 1 |
+| `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
+| `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
+| `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
+| `axle_read_only_mode_replay_held` | filter | `( bool\|WP_Error\|null $done, array $entry )`. Replay a held submission of another type (a form plugin keeps its own with `hold()`). Return `true` when posted, `false` to drop it, a `WP_Error` to try again later, `null` to leave it to the built-in comment replay |
+| `axle_read_only_mode_replayed` | action | `( array $result )`. After a run of held submissions: `posted`, `failed`, `dropped`, `left` |
+| `axle_read_only_mode_replayed_comment` | action | `( int $comment_id, array $entry )`. A held comment was posted |
+| `axle_read_only_mode_waiting_offered` | filter | `( bool $offered, int $user_id )`. Whether the "Email me when the freeze ends" link is offered. Default true for a signed-in user with an email address |
+| `axle_read_only_mode_waiting_limit` | filter | `( int $limit )`. How many people can wait for one freeze to end. Default 100 |
+| `axle_read_only_mode_waiting_added` | action | `( int $user_id )`. Someone asked to be emailed when the freeze ends |
+| `axle_read_only_mode_waiting_subject`, `axle_read_only_mode_waiting_body` | filter | `( string $text, int $user_id, array $freeze )`. The email sent to each person who asked |
+| `axle_read_only_mode_waiting_notified` | action | `( int[] $users, int $sent )`. After those emails were sent |
+| `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
+| `axle_read_only_mode_waiting` | User IDs of people who asked to be emailed when the freeze ends. Emptied when the emails go out |
+| `axle_read_only_mode_replay_cron` (WP-Cron event) | Posts the held comments about 30 seconds after a freeze ends, 25 at a time |
 | `axle_read_only_mode_durations` | filter | `( int[] $minutes )`. Lengths offered on Tools > Read-Only Mode. Default 30, 60, 120, 240, 480 and 0 |
 | `axle_read_only_mode_heads_up_minutes` | filter | `( int $minutes, array $plan )`. Minutes before a planned freeze that the countdown starts. Default 15, or the lead set on the plan. Clamped to 1 to 1440. `$plan` is empty for a freeze scheduled without a plan |
 | `axle_read_only_mode_heads_up` | filter | `( ?array $upcoming )`. The countdown people see: `start`, `seconds`, `area`, `reason`, `message`, `now`. Return `null` to show none |
@@ -367,6 +386,8 @@ wp axle-read-only-mode disallow <rest|path|ajax|user> <value> [--network]
 wp axle-read-only-mode allowed [--network] [--format=table|csv|json|count]
 wp axle-read-only-mode notify [--enable|--disable] [--to=<emails>] [--events=<list>] [--network]
 wp axle-read-only-mode health [--format=table|json]
+wp axle-read-only-mode held [list|replay|discard|enable|disable] [--id=<id>] [--format=table|csv|json|count]
+wp axle-read-only-mode waiting [--send|--clear]
 ```
 
 `--minutes=0` freezes until `wp axle-read-only-mode off`. The default is 60.
@@ -376,6 +397,8 @@ wp axle-read-only-mode health [--format=table|json]
 `check` shows what a freeze would interrupt and always exits 0, so a script can read it and decide. `--scope=content` freezes only content, `--scope=code` only settings and code; the default is `all`.
 
 `plan` sets a freeze for later: `--start` is in the site time zone, such as `"2026-11-20 02:00"`. `--days=mon,thu` repeats it every week at that time of day. `plans` lists them and `cancel` removes one. `--id` changes an existing plan: only the options you give change, and `--days=none` makes a weekly plan a one-off.
+
+`held` lists the comments kept during a freeze, `held replay` posts them now (the site must not be frozen), `held discard` removes them (`--id` for one), and `held enable` or `held disable` turns keeping comments on or off. `waiting` lists the people who asked to be emailed when the freeze ends, `--send` emails them now, `--clear` forgets them.
 
 `health` prints the Site Health result and exits with status 2 when it is critical, so a monitor can alert on it.
 
@@ -410,6 +433,9 @@ $freezer->unfreeze();
 | `axle_read_only_mode_tally_since`, `axle_read_only_mode_tally_blocked`, `axle_read_only_mode_tally_allowed` | How many requests the current or last freeze blocked and let through, all of them, and which freeze the numbers belong to (`0` for the site's own, or the start of a network freeze) |
 | `axle_read_only_mode_history` | The last ten freezes, with the ID of the user who started each one and each one's `scope` |
 | `axle_read_only_mode_settings` | The allow-list and the email settings |
+| `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
+| `axle_read_only_mode_waiting` | User IDs of people who asked to be emailed when the freeze ends. Emptied when the emails go out |
+| `axle_read_only_mode_replay_cron` (WP-Cron event) | Posts the held comments about 30 seconds after a freeze ends, 25 at a time |
 | `axle_read_only_mode_plans` | The planned freezes: next start, length, scope, repeat days, lead, who planned it. Small, and loaded with every request so a plan starts on time |
 | `axle_read_only_mode_plan_run_<id>_<start>`, `axle_read_only_mode_plan_mail_<id>_<start>` | Mark a plan occurrence as started, or its heads-up email as sent, so busy sites do each once |
 | `axle_read_only_mode_start_findings` | What the check before freezing found when the last planned freeze started, for the start email |
@@ -425,7 +451,7 @@ Every logged-in attempt is logged. Anonymous attempts stop being written after t
 
 ## Privacy
 
-The log, the history and the planned freezes hold user IDs (who started or planned a freeze), and the log holds the addresses people tried to post to or that the allow-list let through. If you turn on emails, the recipients are kept in the settings. Query strings are never stored, because they can hold email addresses or tokens. Both take part in **Tools > Export Personal Data** and **Tools > Erase Personal Data**: erasing keeps the entry and removes the person from it. **Settings > Privacy** gets suggested text for your privacy policy.
+The log, the history and the planned freezes hold user IDs (who started or planned a freeze), and the log holds the addresses people tried to post to or that the allow-list let through. If you turn on keeping comments, a comment sent during a freeze is stored with its text, name, email address and website until it is posted or discarded, and the privacy exporter and eraser cover it by email address. A person who asks to be emailed when a freeze ends is stored by user ID until the emails go out, and also covered by the exporter and eraser. If you turn on emails, the recipients are kept in the settings. Query strings are never stored, because they can hold email addresses or tokens. Both take part in **Tools > Export Personal Data** and **Tools > Erase Personal Data**: erasing keeps the entry and removes the person from it. **Settings > Privacy** gets suggested text for your privacy policy.
 
 ## Multisite
 

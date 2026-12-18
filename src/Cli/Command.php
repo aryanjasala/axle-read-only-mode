@@ -12,6 +12,7 @@ use AryanX\Axle\ReadOnlyMode\BlockedLog;
 use AryanX\Axle\ReadOnlyMode\Checks;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
+use AryanX\Axle\ReadOnlyMode\Held;
 use AryanX\Axle\ReadOnlyMode\Health\SiteHealth;
 use AryanX\Axle\ReadOnlyMode\Network;
 use AryanX\Axle\ReadOnlyMode\Notifier;
@@ -20,6 +21,7 @@ use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Settings;
 use AryanX\Axle\ReadOnlyMode\State;
+use AryanX\Axle\ReadOnlyMode\Waiting;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -113,6 +115,20 @@ final class Command {
 	private ?PaymentGrace $grace;
 
 	/**
+	 * Comments kept during a freeze.
+	 *
+	 * @var Held
+	 */
+	private Held $held;
+
+	/**
+	 * People waiting to hear that a freeze ended.
+	 *
+	 * @var Waiting
+	 */
+	private Waiting $waiting;
+
+	/**
 	 * Sets up the command.
 	 *
 	 * @param State             $state    Saved freeze.
@@ -125,8 +141,12 @@ final class Command {
 	 * @param Planner|null      $planner This site's planned freezes.
 	 * @param Green|null        $green   Freeze until green.
 	 * @param PaymentGrace|null $grace   Lets shoppers who are already paying finish.
+	 * @param Held|null         $held    Comments kept during a freeze.
+	 * @param Waiting|null      $waiting People waiting to hear that a freeze ended.
 	 */
-	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Network $network = null, ?Settings $settings = null, ?SiteHealth $health = null, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null, ?PaymentGrace $grace = null ) {
+	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Network $network = null, ?Settings $settings = null, ?SiteHealth $health = null, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null, ?PaymentGrace $grace = null, ?Held $held = null, ?Waiting $waiting = null ) {
+		$this->held     = $held ?? new Held( $state, $settings );
+		$this->waiting  = $waiting ?? new Waiting( $state );
 		$this->grace    = $grace;
 		$this->green    = $green;
 		$this->planner  = $planner;
@@ -1013,5 +1033,138 @@ final class Command {
 		);
 
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, $columns );
+	}
+
+	/**
+	 * Lists, posts or discards the comments kept while the site was frozen.
+	 *
+	 * Visitors who comment during a freeze are told it is saved. They are
+	 * posted as normal comments (moderation and spam checks apply) shortly after
+	 * the freeze ends, and `replay` does it now.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<task>]
+	 * : list (default), replay, discard, enable or disable. Enable and disable turn on keeping comments during a freeze.
+	 *
+	 * [--id=<id>]
+	 * : For discard: one entry. Without it, every held comment is discarded.
+	 *
+	 * [--format=<format>]
+	 * : For list: table, json, csv or count.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-read-only-mode held
+	 *     wp axle-read-only-mode held replay
+	 *     wp axle-read-only-mode held enable
+	 *     wp axle-read-only-mode held discard --id=3fa9c2d41b7e66a1
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function held( array $args, array $assoc_args ): void {
+		$task = $args[0] ?? 'list';
+
+		if ( 'replay' === $task ) {
+			if ( $this->state->is_frozen() ) {
+				\WP_CLI::error( 'The site is still frozen. Unfreeze it first.' );
+			}
+
+			$result = $this->held->replay();
+			\WP_CLI::success( sprintf( 'Posted %1$d, dropped %2$d, %3$d left.', $result['posted'], $result['dropped'], $result['left'] ) );
+			return;
+		}
+
+		if ( in_array( $task, array( 'enable', 'disable' ), true ) ) {
+			$this->settings_for( array() )->save_hold( 'enable' === $task );
+			\WP_CLI::success( 'enable' === $task ? 'Comments sent during a freeze are kept.' : 'Comments sent during a freeze are refused.' );
+			return;
+		}
+
+		if ( 'discard' === $task ) {
+			$gone = $this->held->discard( isset( $assoc_args['id'] ) ? (string) $assoc_args['id'] : '' );
+			\WP_CLI::success( sprintf( 'Discarded %d.', $gone ) );
+			return;
+		}
+
+		if ( 'list' !== $task ) {
+			\WP_CLI::error( 'Unknown task. Use list, replay, discard, enable or disable.' );
+		}
+
+		$rows = array_map(
+			static function ( array $entry ): array {
+				return array(
+					'id'      => (string) ( $entry['id'] ?? '' ),
+					'time'    => gmdate( 'Y-m-d H:i:s', (int) ( $entry['time'] ?? 0 ) ),
+					'type'    => (string) ( $entry['type'] ?? '' ),
+					'post'    => (int) ( $entry['post'] ?? 0 ),
+					'author'  => (string) ( $entry['author'] ?? '' ),
+					'content' => wp_trim_words( (string) ( $entry['content'] ?? '' ), 12 ),
+				);
+			},
+			$this->held->all()
+		);
+
+		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'id', 'time', 'type', 'post', 'author', 'content' ) );
+	}
+
+	/**
+	 * Lists the people who asked to be emailed when the freeze ends, or sends the emails now.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--send]
+	 * : Email them now and clear the list. The site must not be frozen.
+	 *
+	 * [--clear]
+	 * : Empty the list without emailing.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-read-only-mode waiting
+	 *     wp axle-read-only-mode waiting --send
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function waiting( array $args, array $assoc_args ): void {
+		unset( $args );
+
+		if ( isset( $assoc_args['clear'] ) ) {
+			foreach ( $this->waiting->all() as $user_id ) {
+				$this->waiting->forget( $user_id );
+			}
+			\WP_CLI::success( 'Cleared.' );
+			return;
+		}
+
+		if ( isset( $assoc_args['send'] ) ) {
+			if ( $this->state->is_frozen() ) {
+				\WP_CLI::error( 'The site is still frozen.' );
+			}
+
+			\WP_CLI::success( sprintf( 'Sent %d.', $this->waiting->notify() ) );
+			return;
+		}
+
+		$users = array_filter( array_map( 'get_userdata', $this->waiting->all() ) );
+		\WP_CLI\Utils\format_items(
+			'table',
+			array_map(
+				static function ( $user ): array {
+					return array(
+						'id'    => (int) $user->ID,
+						'login' => (string) $user->user_login,
+						'email' => (string) $user->user_email,
+					);
+				},
+				$users
+			),
+			array( 'id', 'login', 'email' )
+		);
 	}
 }

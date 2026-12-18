@@ -40,10 +40,38 @@ final class SettingsView {
 			<?php
 			self::render_allow( $settings, $rejected );
 			self::render_notify( $settings, $rejected );
+			self::render_hold( $settings );
 			?>
 
 			<?php submit_button( __( 'Save settings', 'axle-read-only-mode' ) ); ?>
 		</form>
+		<?php
+	}
+
+	/**
+	 * Prints the "Comments sent during a freeze" card. A site's setting, so the network screen leaves it out.
+	 *
+	 * @param Settings $settings Whose settings.
+	 */
+	private static function render_hold( Settings $settings ): void {
+		if ( $settings->is_network() ) {
+			return;
+		}
+
+		?>
+		<section class="axle-card axle-rom-hold">
+			<h2 class="axle-card__title"><?php esc_html_e( 'Comments sent during a freeze', 'axle-read-only-mode' ); ?></h2>
+			<input type="hidden" name="hold[submitted]" value="1">
+			<table class="form-table" role="presentation">
+				<tr>
+					<th scope="row"><?php esc_html_e( 'Keep them', 'axle-read-only-mode' ); ?></th>
+					<td>
+						<label><input type="checkbox" name="hold[enabled]" value="1" aria-describedby="axle-rom-hold-help" <?php checked( $settings->hold() ); ?>> <?php esc_html_e( 'Save comments from visitors and post them when the freeze ends', 'axle-read-only-mode' ); ?></label>
+						<p class="description" id="axle-rom-hold-help"><?php esc_html_e( 'The visitor is told the comment is saved. Their name, email address and text are kept until the freeze ends, then posted as a normal comment under your moderation and spam rules, and removed from this list. Off by default: comments are refused, as before.', 'axle-read-only-mode' ); ?></p>
+					</td>
+				</tr>
+			</table>
+		</section>
 		<?php
 	}
 
@@ -273,6 +301,10 @@ final class SettingsView {
 			if ( $bad ) {
 				$rejected['recipients'] = $bad;
 			}
+		}
+
+		if ( isset( $_POST['hold']['submitted'] ) && ! $settings->is_network() ) {
+			$settings->save_hold( ! empty( $_POST['hold']['enabled'] ) );
 		}
 
 		if ( $rejected ) {

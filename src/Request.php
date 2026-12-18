@@ -124,4 +124,23 @@ final class Request {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only, see the class comment.
 		return isset( $_REQUEST[ $key ] );
 	}
+
+	/**
+	 * A posted value that is kept, not acted on: a visitor's comment held during a freeze.
+	 *
+	 * Visitor forms carry no nonce. The value is only saved, run through
+	 * `wp_kses_data()`, and shown escaped.
+	 *
+	 * @param string $key Field name.
+	 * @return string An empty string when it is missing or not a string.
+	 */
+	public static function posted( string $key ): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
+		if ( ! isset( $_POST[ $key ] ) || ! is_string( $_POST[ $key ] ) ) {
+			return '';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
+		return trim( wp_kses_data( wp_unslash( $_POST[ $key ] ) ) );
+	}
 }

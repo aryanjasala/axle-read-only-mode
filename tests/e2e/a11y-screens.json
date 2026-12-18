@@ -93,6 +93,22 @@
       ]
     },
     {
+      "name": "Tools > Read-Only Mode, held comments and people waiting",
+      "setup": [
+        ["eval", "update_option( 'axle_read_only_mode_settings', array( 'hold' => true ), false ); $held = AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->held(); $held->hold( array( 'post' => 1, 'author' => 'Sam', 'email' => 'sam@example.com', 'content' => 'Sent during the freeze' ) ); update_option( 'axle_read_only_mode_waiting', array( 1 ), false );"],
+        ["axle-read-only-mode", "on", "--minutes=90", "--reason=Moving to the new server"]
+      ],
+      "url": "/wp-admin/tools.php?page=axle-read-only-mode",
+      "steps": [{ "waitFor": ".axle-rom-held" }],
+      "include": [".axle-rom-held"],
+      "cleanup": [
+        ["axle-read-only-mode", "off"],
+        ["option", "delete", "axle_read_only_mode_held"],
+        ["option", "delete", "axle_read_only_mode_waiting"],
+        ["option", "delete", "axle_read_only_mode_settings"]
+      ]
+    },
+    {
       "name": "Tools > Read-Only Mode, freeze scheduled",
       "setup": [
         ["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer()->freeze( array( 'start' => time() + 3600, 'minutes' => 30, 'reason' => 'Release night' ) );"]
