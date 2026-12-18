@@ -38,6 +38,7 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 		Monkey\setUp();
 		Functions\stubTranslationFunctions();
 		Functions\stubEscapeFunctions();
+		Functions\when( 'wp_kses' )->returnArg();
 
 		$this->options      = array();
 		$this->site_options = array();

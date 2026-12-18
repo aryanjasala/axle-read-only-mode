@@ -8,10 +8,12 @@
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
+use AryanX\Axle\ReadOnlyMode\Held;
 use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Request;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\State;
+use AryanX\Axle\ReadOnlyMode\Waiting;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -43,16 +45,25 @@ final class Blocker {
 	private ?PaymentGrace $grace;
 
 	/**
+	 * Keeps comments sent during the freeze.
+	 *
+	 * @var Held|null
+	 */
+	private ?Held $held;
+
+	/**
 	 * Sets up the blocker.
 	 *
 	 * @param State             $state Saved freeze.
 	 * @param BlockedLog        $log   Blocked attempts.
 	 * @param PaymentGrace|null $grace Lets payments already under way finish.
+	 * @param Held|null         $held  Keeps comments sent during the freeze.
 	 */
-	public function __construct( State $state, BlockedLog $log, ?PaymentGrace $grace = null ) {
+	public function __construct( State $state, BlockedLog $log, ?PaymentGrace $grace = null, ?Held $held = null ) {
 		$this->state = $state;
 		$this->log   = $log;
 		$this->grace = $grace;
+		$this->held  = $held;
 	}
 
 	/**
@@ -199,8 +210,32 @@ final class Blocker {
 			wp_send_json( $woo, 200 );
 		}
 
+		// A comment is kept and posted when the freeze ends, so the visitor is told it is saved, not refused.
+		if ( $this->held && 'front-end' === $source && $this->held->capture( self::method(), self::uri() ) ) {
+			wp_die(
+				esc_html( $this->held->message() ),
+				esc_html__( 'Comment saved', 'axle-read-only-mode' ),
+				array(
+					'response'  => 202,
+					'back_link' => true,
+				)
+			);
+		}
+
+		$message = '<p>' . esc_html( $visitor ? $this->state->visitor_message() : $this->state->message() ) . '</p>';
+		if ( ! $visitor && in_array( $source, array( 'admin', 'front-end' ), true ) && Waiting::offered( get_current_user_id() ) ) {
+			// Someone who was refused can ask to hear when it is over.
+			$message .= '<p><a href="' . esc_url( Waiting::url() ) . '">' . esc_html__( 'Email me when the freeze ends', 'axle-read-only-mode' ) . '</a></p>';
+		}
+
 		wp_die(
-			esc_html( $visitor ? $this->state->visitor_message() : $this->state->message() ),
+			wp_kses(
+				$message,
+				array(
+					'p' => array(),
+					'a' => array( 'href' => array() ),
+				)
+			),
 			esc_html( $visitor ? __( 'Back soon', 'axle-read-only-mode' ) : __( 'Site frozen', 'axle-read-only-mode' ) ),
 			array(
 				'response'  => $visitor ? 503 : 423,
