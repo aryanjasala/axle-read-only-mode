@@ -1263,9 +1263,8 @@ final class ToolsPage implements Service {
 				break;
 		}
 
-		$back = 'GET' === ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ? wp_get_referer() : false;
 		wp_safe_redirect(
-			$back ? $back : add_query_arg(
+			add_query_arg(
 				array_filter(
 					array(
 						'aro_done'    => $done,
