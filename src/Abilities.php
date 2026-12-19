@@ -1,6 +1,6 @@
 <?php
 /**
- * Abilities: freeze controls for AI agents and other Abilities API clients.
+ * Abilities: what a freeze covers, for AI agents and other Abilities API clients.
  *
  * @package AryanX\Axle\ReadOnlyMode
  */
@@ -12,19 +12,23 @@ use AryanX\Axle\ReadOnlyMode\Admin\ToolsPage;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Registers Axle Read-Only Mode's abilities, and keeps other abilities from writing during a freeze.
+ * Registers Axle Read-Only Mode's read-only abilities, and keeps other abilities from writing during a freeze.
  *
  * Abilities are the WordPress 6.9+ way to describe what a site can do, with
  * input and output schemas and a permission check, so AI agents (through the
  * MCP adapter) and the REST API can discover and run them. On older WordPress
  * nothing here runs.
  *
+ * Every ability registered here only reads: the freeze status, the planned
+ * freezes and the allow-list. None returns people's names or what they did.
+ * Freezing, unfreezing, extending and planning, the check before a freeze and
+ * the list of blocked changes are in wp-admin and WP-CLI.
+ *
  * During a freeze, every ability that is not read-only is refused, from any
  * plugin, wherever it is called from, WP-CLI included, because agents call
- * abilities over WP-CLI too. Axle Read-Only Mode's own abilities keep working, or
- * an agent could freeze the site and never unfreeze it. WordPress 7.1 and later
- * check through the `wp_pre_execute_ability` filter; 6.9 and 7.0 through a
- * wrapper around each ability's callback.
+ * abilities over WP-CLI too. WordPress 7.1 and later check through the
+ * `wp_pre_execute_ability` filter; 6.9 and 7.0 through a wrapper around each
+ * ability's callback.
  */
 final class Abilities implements Service {
 
@@ -38,25 +42,11 @@ final class Abilities implements Service {
 	private State $state;
 
 	/**
-	 * Freeze controls.
-	 *
-	 * @var Freezer
-	 */
-	private Freezer $freezer;
-
-	/**
 	 * What the freeze stopped.
 	 *
 	 * @var BlockedLog
 	 */
 	private BlockedLog $log;
-
-	/**
-	 * The "Before you freeze" checks.
-	 *
-	 * @var Checks
-	 */
-	private Checks $checks;
 
 	/**
 	 * Planned freezes.
@@ -66,28 +56,15 @@ final class Abilities implements Service {
 	private ?Planner $planner;
 
 	/**
-	 * Freeze until green.
-	 *
-	 * @var Green|null
-	 */
-	private ?Green $green;
-
-	/**
 	 * Sets up the abilities.
 	 *
 	 * @param State        $state   The freeze state.
-	 * @param Freezer      $freezer Freeze controls.
 	 * @param BlockedLog   $log     What the freeze stopped.
-	 * @param Checks|null  $checks  The "Before you freeze" checks.
 	 * @param Planner|null $planner Planned freezes.
-	 * @param Green|null   $green   Freeze until green.
 	 */
-	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null ) {
-		$this->green   = $green;
+	public function __construct( State $state, BlockedLog $log, ?Planner $planner = null ) {
 		$this->planner = $planner;
-		$this->checks  = $checks ?? new Checks();
 		$this->state   = $state;
-		$this->freezer = $freezer;
 		$this->log     = $log;
 	}
 
@@ -117,26 +94,25 @@ final class Abilities implements Service {
 			self::CATEGORY,
 			array(
 				'label'       => __( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
-				'description' => __( 'Freeze the site read-only during migrations and deploys, and see what the freeze blocked.', 'axle-read-only-mode' ),
+				'description' => __( 'Whether the site is read-only for a migration or deploy, which freezes are planned, and what keeps working during one.', 'axle-read-only-mode' ),
 			)
 		);
 	}
 
 	/**
-	 * Registers the abilities.
+	 * Registers the abilities. Each one only reads.
 	 */
 	public function register_abilities(): void {
 		$can_manage = static function (): bool {
 			return current_user_can( ToolsPage::capability() );
 		};
-		$status     = $this->status_schema();
 
 		$this->ability(
 			'get-status',
 			__( 'Get freeze status', 'axle-read-only-mode' ),
 			__( 'Whether the site is frozen right now, until when and why. Check this before changing content during a migration or deploy.', 'axle-read-only-mode' ),
 			array(),
-			$status,
+			$this->status_schema(),
 			array( $this, 'get_status' ),
 			static function (): bool {
 				return current_user_can( 'edit_posts' );
@@ -147,190 +123,7 @@ final class Abilities implements Service {
 			)
 		);
 
-		$this->ability(
-			'check-freeze',
-			__( 'Check before freezing', 'axle-read-only-mode' ),
-			__( 'What a freeze would interrupt right now, for the length, start and scope given: people with a post open in the editor, scheduled posts and scheduled tasks due during the freeze, and WooCommerce orders waiting for payment. It only reports. Run it before the freeze ability and tell the people involved.', 'axle-read-only-mode' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'minutes'  => array(
-						'type'        => 'integer',
-						'minimum'     => 0,
-						'description' => __( 'Length of the freeze in minutes. 0 means until someone unfreezes it.', 'axle-read-only-mode' ),
-						'default'     => Freezer::default_duration(),
-					),
-					'start'    => array(
-						'type'        => 'string',
-						'description' => __( 'When the freeze would start, as a date and time. Empty for now.', 'axle-read-only-mode' ),
-					),
-					'scope'    => $this->scope_schema(),
-					'cron'     => array(
-						'type'    => 'boolean',
-						'default' => true,
-					),
-					'visitors' => array(
-						'type'    => 'boolean',
-						'default' => true,
-					),
-				),
-				'additionalProperties' => false,
-				'default'              => array(),
-			),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'editing'   => array(
-						'type'        => 'integer',
-						'description' => 'People with a post open in the editor right now, not counting the caller.',
-					),
-					'attention' => array(
-						'type'        => 'integer',
-						'description' => 'Items whose tone is warning or error.',
-					),
-					'items'     => array(
-						'type'  => 'array',
-						'items' => array(
-							'type'       => 'object',
-							'properties' => array(
-								'id'     => array( 'type' => 'string' ),
-								'tone'   => array(
-									'type' => 'string',
-									'enum' => array( 'good', 'warning', 'error', 'info', 'neutral' ),
-								),
-								'word'   => array( 'type' => 'string' ),
-								'title'  => array( 'type' => 'string' ),
-								'detail' => array( 'type' => 'string' ),
-								'rows'   => array(
-									'type'  => 'array',
-									'items' => array( 'type' => 'string' ),
-								),
-								'count'  => array( 'type' => 'integer' ),
-							),
-						),
-					),
-				),
-			),
-			array( $this, 'check_freeze' ),
-			$can_manage,
-			array(
-				'readonly'   => true,
-				'idempotent' => true,
-			)
-		);
-
-		$this->ability(
-			'freeze',
-			__( 'Freeze the site', 'axle-read-only-mode' ),
-			__( 'Makes the site read-only: by default nothing can be saved in wp-admin, the REST API or forms, while visitors can still read it. With a scope it freezes only content, or only settings and code. Ends on its own after the given minutes.', 'axle-read-only-mode' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'minutes'         => array(
-						'type'        => 'integer',
-						'minimum'     => 0,
-						'description' => __( 'Minutes until the freeze ends on its own. 0 means until someone unfreezes it.', 'axle-read-only-mode' ),
-						'default'     => Freezer::default_duration(),
-					),
-					'reason'          => array(
-						'type'        => 'string',
-						'maxLength'   => 200,
-						'description' => __( 'Shown to people who try to save something.', 'axle-read-only-mode' ),
-					),
-					'visitor_message' => array(
-						'type'        => 'string',
-						'maxLength'   => 500,
-						'description' => __( 'Shown to visitors who send a form. Empty for the default message.', 'axle-read-only-mode' ),
-					),
-					'visitors'        => array(
-						'type'        => 'boolean',
-						'default'     => true,
-						'description' => __( 'Pause comments, forms, checkouts and sign-ups.', 'axle-read-only-mode' ),
-					),
-					'cron'            => array(
-						'type'        => 'boolean',
-						'default'     => true,
-						'description' => __( 'Pause scheduled tasks until the freeze ends.', 'axle-read-only-mode' ),
-					),
-					'scope'           => $this->scope_schema(),
-					'until_green'     => array(
-						'type'        => 'boolean',
-						'default'     => false,
-						'description' => __( 'End the freeze when the smoke test passes instead of at a time. Asks Axle Smoke Test for a run now. A run that is not green keeps the site frozen. A hard limit (2 hours by default) ends it with a warning. Needs Axle Smoke Test, and ignores minutes.', 'axle-read-only-mode' ),
-					),
-				),
-				'additionalProperties' => false,
-				'default'              => array(),
-			),
-			$status,
-			array( $this, 'freeze' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => false,
-			)
-		);
-
-		$this->ability(
-			'retest',
-			__( 'Ask for another smoke test', 'axle-read-only-mode' ),
-			__( 'For a freeze that ends when the smoke test passes: asks Axle Smoke Test for another run, for example after a fix or a rollback. Fails when the freeze does not wait for the smoke test.', 'axle-read-only-mode' ),
-			array(),
-			$status,
-			array( $this, 'retest' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => false,
-			)
-		);
-
-		$this->ability(
-			'extend',
-			__( 'Extend the freeze', 'axle-read-only-mode' ),
-			__( 'Adds minutes to the current freeze. Fails when the site is not frozen or the freeze has no end time.', 'axle-read-only-mode' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'minutes' => array(
-						'type'        => 'integer',
-						'minimum'     => 1,
-						'description' => __( 'Minutes to add.', 'axle-read-only-mode' ),
-					),
-				),
-				'required'             => array( 'minutes' ),
-				'additionalProperties' => false,
-			),
-			$status,
-			array( $this, 'extend' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => false,
-			)
-		);
-
-		$this->ability(
-			'unfreeze',
-			__( 'Unfreeze the site', 'axle-read-only-mode' ),
-			__( 'Ends the freeze now, so saving works again. Does nothing when the site is not frozen.', 'axle-read-only-mode' ),
-			array(),
-			$status,
-			array( $this, 'unfreeze' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => true,
-			)
-		);
-
 		if ( $this->planner ) {
-			$plan_schema = $this->plan_schema();
-
 			$this->ability(
 				'list-plans',
 				__( 'List planned freezes', 'axle-read-only-mode' ),
@@ -338,7 +131,7 @@ final class Abilities implements Service {
 				array(),
 				array(
 					'type'  => 'array',
-					'items' => $plan_schema,
+					'items' => $this->plan_schema(),
 				),
 				array( $this, 'list_plans' ),
 				$can_manage,
@@ -347,145 +140,7 @@ final class Abilities implements Service {
 					'idempotent' => true,
 				)
 			);
-
-			$this->ability(
-				'plan-freeze',
-				__( 'Plan a freeze', 'axle-read-only-mode' ),
-				__( 'Plans a freeze for a time in the future. Everyone who is writing gets a countdown before it starts, and it starts by itself even when WP-Cron is late. It can repeat every week on chosen days. Check what it would interrupt first with check-freeze.', 'axle-read-only-mode' ),
-				array(
-					'type'                 => 'object',
-					'properties'           => array(
-						'start'    => array(
-							'type'        => 'string',
-							'description' => __( 'When it starts, as a date and time in the site time zone, such as 2026-11-20 02:00. Must be in the future. For a repeating plan this sets the time of day.', 'axle-read-only-mode' ),
-						),
-						'minutes'  => array(
-							'type'        => 'integer',
-							'minimum'     => 0,
-							'default'     => Freezer::default_duration(),
-							'description' => __( 'Length in minutes. 0 means until someone unfreezes it.', 'axle-read-only-mode' ),
-						),
-						'reason'   => array(
-							'type'      => 'string',
-							'maxLength' => 200,
-						),
-						'scope'    => $this->scope_schema(),
-						'days'     => array(
-							'type'        => 'array',
-							'items'       => array(
-								'type'    => 'integer',
-								'minimum' => 0,
-								'maximum' => 6,
-							),
-							'description' => __( 'Repeat every week on these weekdays, 0 for Sunday to 6 for Saturday. Empty for a freeze that happens once.', 'axle-read-only-mode' ),
-						),
-						'lead'     => array(
-							'type'        => 'integer',
-							'minimum'     => 0,
-							'maximum'     => 1440,
-							'description' => __( 'Minutes of heads-up before it starts. 0 for the default.', 'axle-read-only-mode' ),
-						),
-						'email'    => array(
-							'type'        => 'boolean',
-							'description' => __( 'Email people who have a post open when the heads-up starts.', 'axle-read-only-mode' ),
-						),
-						'visitors' => array(
-							'type'    => 'boolean',
-							'default' => true,
-						),
-						'cron'     => array(
-							'type'    => 'boolean',
-							'default' => true,
-						),
-					),
-					'required'             => array( 'start' ),
-					'additionalProperties' => false,
-				),
-				$plan_schema,
-				array( $this, 'plan_freeze' ),
-				$can_manage,
-				array(
-					'readonly'    => false,
-					'destructive' => false,
-					'idempotent'  => false,
-				)
-			);
-
-			$this->ability(
-				'cancel-plan',
-				__( 'Cancel a planned freeze', 'axle-read-only-mode' ),
-				__( 'Cancels a planned freeze so it does not start. A plan that repeats stops repeating. A freeze it already started keeps running: use unfreeze for that.', 'axle-read-only-mode' ),
-				array(
-					'type'                 => 'object',
-					'properties'           => array(
-						'id' => array(
-							'type'        => 'string',
-							'description' => __( 'The plan ID, from list-plans.', 'axle-read-only-mode' ),
-						),
-					),
-					'required'             => array( 'id' ),
-					'additionalProperties' => false,
-				),
-				array(
-					'type'       => 'object',
-					'properties' => array(
-						'cancelled' => array( 'type' => 'boolean' ),
-					),
-				),
-				array( $this, 'cancel_plan' ),
-				$can_manage,
-				array(
-					'readonly'    => false,
-					'destructive' => true,
-					'idempotent'  => true,
-				)
-			);
 		}
-
-		$this->ability(
-			'get-blocked',
-			__( 'List blocked changes', 'axle-read-only-mode' ),
-			__( 'What the current or last freeze blocked, and the requests the allow-list let through: when, who and what. Useful after a migration to see which edits to redo on the new server.', 'axle-read-only-mode' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'limit' => array(
-						'type'    => 'integer',
-						'minimum' => 1,
-						'maximum' => 100,
-						'default' => 20,
-					),
-				),
-				'additionalProperties' => false,
-				'default'              => array(),
-			),
-			array(
-				'type'  => 'array',
-				'items' => array(
-					'type'       => 'object',
-					'properties' => array(
-						'time'   => array( 'type' => 'string' ),
-						'who'    => array( 'type' => 'string' ),
-						'source' => array( 'type' => 'string' ),
-						'result' => array(
-							'type'        => 'string',
-							'description' => 'blocked, or allowed when the allow-list or a filter let the request through.',
-						),
-						'where'  => array( 'type' => 'string' ),
-						'area'   => array(
-							'type'        => 'string',
-							'description' => 'What the request would have changed: content or code. Empty for entries from before scopes existed.',
-						),
-					),
-				),
-			),
-			array( $this, 'get_blocked' ),
-			$can_manage,
-			array(
-				'readonly'   => true,
-				'idempotent' => true,
-			)
-		);
 
 		$this->ability(
 			'get-allow-list',
@@ -554,31 +209,6 @@ final class Abilities implements Service {
 	}
 
 	/**
-	 * Ability: what a freeze would interrupt.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array
-	 */
-	public function check_freeze( $input = null ): array {
-		$input  = (array) $input;
-		$result = $this->checks->run(
-			array(
-				'minutes'  => isset( $input['minutes'] ) ? (int) $input['minutes'] : Freezer::default_duration(),
-				'start'    => ToolsPage::parse_start( (string) ( $input['start'] ?? '' ) ),
-				'scope'    => (string) ( $input['scope'] ?? Scopes::default_scope() ),
-				'cron'     => ! isset( $input['cron'] ) || (bool) $input['cron'],
-				'visitors' => ! isset( $input['visitors'] ) || (bool) $input['visitors'],
-			)
-		);
-
-		return array(
-			'editing'   => $result['editing'],
-			'attention' => $result['attention'],
-			'items'     => $result['items'],
-		);
-	}
-
-	/**
 	 * The output schema of one planned freeze.
 	 *
 	 * @return array
@@ -634,165 +264,6 @@ final class Abilities implements Service {
 	}
 
 	/**
-	 * Ability: plans a freeze.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function plan_freeze( $input = null ) {
-		if ( ! $this->planner ) {
-			return new \WP_Error( 'axle_read_only_mode_no_planner', __( 'Planned freezes are not available.', 'axle-read-only-mode' ) );
-		}
-
-		$input = (array) $input;
-		$plan  = $this->planner->save(
-			array(
-				'start'    => ToolsPage::parse_start( (string) ( $input['start'] ?? '' ) ),
-				'minutes'  => isset( $input['minutes'] ) ? (int) $input['minutes'] : Freezer::default_duration(),
-				'reason'   => (string) ( $input['reason'] ?? '' ),
-				'area'     => isset( $input['scope'] ) ? (string) $input['scope'] : Scopes::default_scope(),
-				'days'     => (array) ( $input['days'] ?? array() ),
-				'lead'     => (int) ( $input['lead'] ?? 0 ),
-				'email'    => ! empty( $input['email'] ),
-				'visitors' => ! isset( $input['visitors'] ) || (bool) $input['visitors'],
-				'cron'     => ! isset( $input['cron'] ) || (bool) $input['cron'],
-			)
-		);
-
-		return is_wp_error( $plan ) ? $plan : $this->plan_output( $plan );
-	}
-
-	/**
-	 * Ability: cancels a planned freeze.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array
-	 */
-	public function cancel_plan( $input = null ): array {
-		return array( 'cancelled' => $this->planner && null !== $this->planner->cancel( sanitize_key( (string) ( ( (array) $input )['id'] ?? '' ) ) ) );
-	}
-
-	/**
-	 * The scope input, shared by the abilities that take one.
-	 *
-	 * @return array
-	 */
-	private function scope_schema(): array {
-		$scopes = Scopes::all();
-
-		return array(
-			'type'        => 'string',
-			'enum'        => array_keys( $scopes ),
-			'default'     => Scopes::default_scope(),
-			'description' => __( 'What the freeze covers: all (everything, the default), content (posts, pages, media, comments, terms, menus and other content, while settings, plugins, themes and updates keep working) or code (options, plugins, themes, updates and user accounts, while content keeps working).', 'axle-read-only-mode' ),
-		);
-	}
-
-	/**
-	 * Ability: freezes the site.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function freeze( $input = null ) {
-		if ( $this->state->forced_by_constant() ) {
-			return new \WP_Error( 'axle_read_only_mode_constant', __( 'AXLE_READ_ONLY_MODE in wp-config.php controls the freeze on this site.', 'axle-read-only-mode' ) );
-		}
-
-		$input = (array) $input;
-		if ( ! empty( $input['until_green'] ) && ! Green::available() ) {
-			return new \WP_Error( 'axle_read_only_mode_no_smoke_test', __( 'Freezing until the smoke test passes needs Axle Smoke Test, which is not active. Give minutes instead.', 'axle-read-only-mode' ) );
-		}
-
-		$this->freezer->freeze(
-			array(
-				'minutes'         => isset( $input['minutes'] ) ? (int) $input['minutes'] : Freezer::default_duration(),
-				'reason'          => (string) ( $input['reason'] ?? '' ),
-				'visitor_message' => (string) ( $input['visitor_message'] ?? '' ),
-				'visitors'        => ! isset( $input['visitors'] ) || (bool) $input['visitors'],
-				'cron'            => ! isset( $input['cron'] ) || (bool) $input['cron'],
-				'area'            => isset( $input['scope'] ) ? (string) $input['scope'] : Scopes::default_scope(),
-				'until_green'     => ! empty( $input['until_green'] ),
-			)
-		);
-
-		return $this->get_status();
-	}
-
-	/**
-	 * Ability: asks Smoke Test for another run.
-	 *
-	 * @return array|\WP_Error
-	 */
-	public function retest() {
-		if ( ! $this->green || ! $this->state->waits_for_green() ) {
-			return new \WP_Error( 'axle_read_only_mode_not_waiting', __( 'The freeze does not wait for the smoke test.', 'axle-read-only-mode' ) );
-		}
-		if ( ! $this->green->request_run() ) {
-			return new \WP_Error( 'axle_read_only_mode_no_smoke_test', __( 'Axle Smoke Test is not active, so no run could be asked for.', 'axle-read-only-mode' ) );
-		}
-
-		return $this->get_status();
-	}
-
-	/**
-	 * Ability: extends the freeze.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function extend( $input = null ) {
-		if ( ! $this->freezer->extend( (int) ( ( (array) $input )['minutes'] ?? 0 ) ) ) {
-			return new \WP_Error( 'axle_read_only_mode_not_extended', __( 'Only a running freeze with an end time can be extended.', 'axle-read-only-mode' ) );
-		}
-
-		return $this->get_status();
-	}
-
-	/**
-	 * Ability: ends the freeze.
-	 *
-	 * @return array|\WP_Error
-	 */
-	public function unfreeze() {
-		if ( $this->state->forced_by_constant() ) {
-			return new \WP_Error( 'axle_read_only_mode_constant', __( 'AXLE_READ_ONLY_MODE in wp-config.php controls the freeze on this site. Remove it to unfreeze.', 'axle-read-only-mode' ) );
-		}
-
-		if ( $this->state->network_applies() && ! $this->state->is_running() ) {
-			return new \WP_Error( 'axle_read_only_mode_network', __( 'The network froze this site. Only the network can unfreeze it.', 'axle-read-only-mode' ) );
-		}
-
-		$this->freezer->unfreeze( 'ability' );
-
-		return $this->get_status();
-	}
-
-	/**
-	 * Ability: what the freeze blocked.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array[]
-	 */
-	public function get_blocked( $input = null ): array {
-		$limit = (int) ( ( (array) $input )['limit'] ?? 20 );
-
-		return array_map(
-			static function ( array $entry ): array {
-				return array(
-					'time'   => gmdate( 'c', (int) $entry['time'] ),
-					'who'    => BlockedLog::who( $entry ),
-					'source' => (string) $entry['source'],
-					'result' => empty( $entry['allowed'] ) ? 'blocked' : 'allowed',
-					'where'  => (string) $entry['where'],
-					'area'   => (string) ( $entry['area'] ?? '' ),
-				);
-			},
-			array_slice( $this->log->all( $this->state->log_since() ), 0, max( 1, min( 100, $limit ) ) )
-		);
-	}
-
-	/**
 	 * Ability: the allow-list in force on this site.
 	 *
 	 * @return array
@@ -819,7 +290,7 @@ final class Abilities implements Service {
 	public function gate( $pre, $ability_name, $input ) {
 		$name = (string) $ability_name;
 
-		if ( 0 === strpos( $name, self::CATEGORY . '/' ) || ! $this->state->is_frozen() || $this->state->can_bypass() ) {
+		if ( ! $this->state->is_frozen() || $this->state->can_bypass() ) {
 			return $pre;
 		}
 
@@ -931,7 +402,7 @@ final class Abilities implements Service {
 	}
 
 	/**
-	 * Output schema of the status, shared by every ability that changes the freeze.
+	 * Output schema of the freeze status.
 	 *
 	 * @return array
 	 */

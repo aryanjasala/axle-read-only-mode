@@ -48,4 +48,8 @@ async function openEditor( page, postId ) {
 	}
 }
 
-module.exports = { test, expect: base.expect, wp, wpEval, openEditor, logIn, logInAs, appPasswordClient, expectNoSeriousA11yViolations };
+// A notice in the block editor. WordPress 7.2 renders them with the notices
+// package's own markup instead of the components Notice.
+const EDITOR_NOTICE = '.components-notice, .notices-inline-notices__notice';
+
+module.exports = { test, expect: base.expect, wp, wpEval, openEditor, logIn, logInAs, appPasswordClient, expectNoSeriousA11yViolations, EDITOR_NOTICE };

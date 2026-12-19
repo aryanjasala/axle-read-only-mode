@@ -12,13 +12,16 @@ use AryanX\Axle\ReadOnlyMode\BlockedLog;
 use AryanX\Axle\ReadOnlyMode\Checks;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
+use AryanX\Axle\ReadOnlyMode\Held;
 use AryanX\Axle\ReadOnlyMode\Health\SiteHealth;
 use AryanX\Axle\ReadOnlyMode\Network;
 use AryanX\Axle\ReadOnlyMode\Notifier;
+use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Settings;
 use AryanX\Axle\ReadOnlyMode\State;
+use AryanX\Axle\ReadOnlyMode\Waiting;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -105,19 +108,46 @@ final class Command {
 	private ?Green $green;
 
 	/**
+	 * Lets shoppers who are already paying finish.
+	 *
+	 * @var PaymentGrace|null
+	 */
+	private ?PaymentGrace $grace;
+
+	/**
+	 * Comments kept during a freeze.
+	 *
+	 * @var Held
+	 */
+	private Held $held;
+
+	/**
+	 * People waiting to hear that a freeze ended.
+	 *
+	 * @var Waiting
+	 */
+	private Waiting $waiting;
+
+	/**
 	 * Sets up the command.
 	 *
-	 * @param State           $state    Saved freeze.
-	 * @param Freezer         $freezer  Starts, extends and ends freezes.
-	 * @param BlockedLog      $log      Blocked attempts.
-	 * @param Network|null    $network  The network's freeze, on multisite.
-	 * @param Settings|null   $settings This site's settings.
-	 * @param SiteHealth|null $health The Site Health check.
-	 * @param Checks|null     $checks The "Before you freeze" checks.
-	 * @param Planner|null    $planner This site's planned freezes.
-	 * @param Green|null      $green   Freeze until green.
+	 * @param State             $state    Saved freeze.
+	 * @param Freezer           $freezer  Starts, extends and ends freezes.
+	 * @param BlockedLog        $log      Blocked attempts.
+	 * @param Network|null      $network  The network's freeze, on multisite.
+	 * @param Settings|null     $settings This site's settings.
+	 * @param SiteHealth|null   $health The Site Health check.
+	 * @param Checks|null       $checks The "Before you freeze" checks.
+	 * @param Planner|null      $planner This site's planned freezes.
+	 * @param Green|null        $green   Freeze until green.
+	 * @param PaymentGrace|null $grace   Lets shoppers who are already paying finish.
+	 * @param Held|null         $held    Comments kept during a freeze.
+	 * @param Waiting|null      $waiting People waiting to hear that a freeze ended.
 	 */
-	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Network $network = null, ?Settings $settings = null, ?SiteHealth $health = null, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null ) {
+	public function __construct( State $state, Freezer $freezer, BlockedLog $log, ?Network $network = null, ?Settings $settings = null, ?SiteHealth $health = null, ?Checks $checks = null, ?Planner $planner = null, ?Green $green = null, ?PaymentGrace $grace = null, ?Held $held = null, ?Waiting $waiting = null ) {
+		$this->held     = $held ?? new Held( $state, $settings );
+		$this->waiting  = $waiting ?? new Waiting( $state );
+		$this->grace    = $grace;
 		$this->green    = $green;
 		$this->planner  = $planner;
 		$this->checks   = $checks ?? new Checks();
@@ -182,6 +212,9 @@ final class Command {
 	 * [--sites=<ids>]
 	 * : With --network, freeze only these sites. Comma-separated site IDs. Default: every site.
 	 *
+	 * [--replace]
+	 * : Go ahead when a freeze is already running or scheduled. A running freeze carries on with these settings from now: it keeps its start time and its list of what was blocked. A scheduled one is replaced. Without it, the command stops with an error and changes nothing, so running it twice cannot undo the first freeze.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp axle-read-only-mode on --minutes=30 --reason="Moving servers"
@@ -191,13 +224,16 @@ final class Command {
 	 *     wp axle-read-only-mode on --url=shop.example.com --minutes=30
 	 *     wp axle-read-only-mode on --network --minutes=30
 	 *     wp axle-read-only-mode on --network --sites=2,5 --minutes=30
+	 *     wp axle-read-only-mode on --minutes=60 --replace
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Named arguments.
 	 */
 	public function on( array $args, array $assoc_args ): void {
 		$network = $this->network_target( $assoc_args );
-		$freeze  = array(
+		$this->refuse_to_replace( $network ? $network->state : $this->state, (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'replace', false ) );
+
+		$freeze = array(
 			'minutes'         => isset( $assoc_args['minutes'] ) ? (int) $assoc_args['minutes'] : Freezer::default_duration(),
 			'reason'          => (string) ( $assoc_args['reason'] ?? '' ),
 			'visitor_message' => (string) ( $assoc_args['visitor-message'] ?? '' ),
@@ -243,6 +279,44 @@ final class Command {
 
 		$network->freezer->freeze( $freeze );
 		\WP_CLI::success( $this->network_summary( $network ) );
+	}
+
+	/**
+	 * Stops `on` when a freeze is already running or scheduled, unless --replace is given.
+	 *
+	 * @param State $state   The freeze `on` would change: the site's or the network's.
+	 * @param bool  $replace Whether --replace was given.
+	 */
+	private function refuse_to_replace( State $state, bool $replace ): void {
+		if ( $replace ) {
+			return;
+		}
+
+		$what = $state->is_network() ? 'The network' : 'The site';
+		$flag = $state->is_network() ? ' --network' : '';
+
+		if ( $state->is_running() ) {
+			$end = (int) $state->own_value( 'end' );
+			\WP_CLI::error(
+				sprintf(
+					'%s is already frozen (since %s%s). Nothing changed. Add time with `wp axle-read-only-mode extend <minutes>%s`, or give --replace to carry the freeze on with new settings.',
+					$what,
+					wp_date( 'Y-m-d H:i', (int) $state->own_value( 'start' ) ),
+					$end ? ', until ' . wp_date( 'Y-m-d H:i', $end ) : '',
+					$flag
+				)
+			);
+		}
+
+		if ( $state->is_scheduled() ) {
+			\WP_CLI::error(
+				sprintf(
+					'A freeze of %s is scheduled for %s. Nothing changed. Give --replace to start this one instead.',
+					strtolower( $what ),
+					wp_date( 'Y-m-d H:i', (int) $state->own_value( 'start' ) )
+				)
+			);
+		}
 	}
 
 	/**
@@ -356,8 +430,8 @@ final class Command {
 	 *
 	 * ## OPTIONS
 	 *
-	 * --start=<datetime>
-	 * : When it starts, in the site time zone, such as "2026-11-20 02:00". Must be in the future. For a repeating plan this sets the time of day.
+	 * [--start=<datetime>]
+	 * : When it starts, in the site time zone, such as "2026-11-20 02:00". Must be in the future. For a repeating plan this sets the time of day. Needed for a new plan.
 	 *
 	 * [--minutes=<minutes>]
 	 * : Length in minutes. 0 means until someone unfreezes. Default 60, or the axle_read_only_mode_default_duration filter.
@@ -369,13 +443,13 @@ final class Command {
 	 * : all, content or code. Default all.
 	 *
 	 * [--days=<days>]
-	 * : Repeat every week on these days, comma-separated: sun,mon,tue,wed,thu,fri,sat. Default: freeze once.
+	 * : Repeat every week on these days, comma-separated: sun,mon,tue,wed,thu,fri,sat. Default: freeze once. With --id, `none` makes a weekly plan a one-off.
 	 *
 	 * [--lead=<minutes>]
 	 * : Minutes of heads-up before it starts. Default 15, or the axle_read_only_mode_heads_up_minutes filter.
 	 *
-	 * [--email-editors]
-	 * : Email people who have a post open when the heads-up starts.
+	 * [--[no-]email-editors]
+	 * : Email people who have a post open when the heads-up starts. Off by default.
 	 *
 	 * [--[no-]visitors]
 	 * : Pause visitor submissions. On by default.
@@ -384,7 +458,7 @@ final class Command {
 	 * : Pause scheduled tasks. On by default.
 	 *
 	 * [--id=<id>]
-	 * : Change this plan instead of adding one.
+	 * : Change this plan instead of adding one. Only the options you give change. The rest, including who is exempt and the visitor message, stay as they are.
 	 *
 	 * [--network]
 	 * : Plan a freeze of the whole network (every site).
@@ -396,35 +470,59 @@ final class Command {
 	 *
 	 *     wp axle-read-only-mode plan --start="2026-11-20 02:00" --minutes=45 --reason="Release night"
 	 *     wp axle-read-only-mode plan --start="2026-11-22 02:00" --days=sun --minutes=60 --scope=content
+	 *     wp axle-read-only-mode plan --id=k3jx9aqz --reason="Release night, part two"
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Named arguments.
 	 */
 	public function plan( array $args, array $assoc_args ): void {
 		$planner = $this->planner_for( $assoc_args );
-		$start   = \AryanX\Axle\ReadOnlyMode\Admin\ToolsPage::parse_start( (string) ( $assoc_args['start'] ?? '' ) );
-		$days    = array();
 		$names   = array( 'sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat' );
 
-		foreach ( array_filter( array_map( 'trim', explode( ',', strtolower( (string) ( $assoc_args['days'] ?? '' ) ) ) ) ) as $name ) {
-			$day = array_search( substr( $name, 0, 3 ), $names, true );
-			if ( false === $day ) {
-				\WP_CLI::error( sprintf( 'Unknown day "%s". Use sun, mon, tue, wed, thu, fri or sat.', $name ) );
+		// Only what is given goes in, so a change keeps every other value of the plan, and a new plan gets the defaults.
+		$input = array();
+		if ( isset( $assoc_args['start'] ) ) {
+			$input['start'] = \AryanX\Axle\ReadOnlyMode\Admin\ToolsPage::parse_start( (string) $assoc_args['start'] );
+		}
+		if ( isset( $assoc_args['minutes'] ) ) {
+			$input['minutes'] = (int) $assoc_args['minutes'];
+		}
+		if ( isset( $assoc_args['reason'] ) ) {
+			$input['reason'] = (string) $assoc_args['reason'];
+		}
+		if ( isset( $assoc_args['lead'] ) ) {
+			$input['lead'] = (int) $assoc_args['lead'];
+		}
+		$flags = array(
+			'email'    => 'email-editors',
+			'visitors' => 'visitors',
+			'cron'     => 'cron',
+		);
+		foreach ( $flags as $key => $flag ) {
+			if ( isset( $assoc_args[ $flag ] ) ) {
+				$input[ $key ] = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, $flag, false );
 			}
-			$days[] = (int) $day;
 		}
 
-		$input = array(
-			'start'    => $start,
-			'minutes'  => isset( $assoc_args['minutes'] ) ? (int) $assoc_args['minutes'] : Freezer::default_duration(),
-			'reason'   => (string) ( $assoc_args['reason'] ?? '' ),
-			'area'     => $this->scope_arg( $assoc_args ),
-			'days'     => $days,
-			'lead'     => (int) ( $assoc_args['lead'] ?? 0 ),
-			'email'    => \WP_CLI\Utils\get_flag_value( $assoc_args, 'email-editors', false ),
-			'visitors' => \WP_CLI\Utils\get_flag_value( $assoc_args, 'visitors', true ),
-			'cron'     => \WP_CLI\Utils\get_flag_value( $assoc_args, 'cron', true ),
-		);
+		if ( isset( $assoc_args['scope'] ) ) {
+			$input['area'] = $this->scope_arg( $assoc_args );
+		}
+
+		if ( isset( $assoc_args['days'] ) ) {
+			$input['days'] = array();
+			$list          = strtolower( (string) $assoc_args['days'] );
+			foreach ( 'none' === $list ? array() : array_filter( array_map( 'trim', explode( ',', $list ) ) ) as $name ) {
+				$day = array_search( substr( $name, 0, 3 ), $names, true );
+				if ( false === $day ) {
+					\WP_CLI::error( sprintf( 'Unknown day "%s". Use sun, mon, tue, wed, thu, fri or sat, or none.', $name ) );
+				}
+				$input['days'][] = (int) $day;
+			}
+		}
+
+		if ( ! isset( $assoc_args['id'] ) && ! isset( $assoc_args['start'] ) ) {
+			\WP_CLI::error( 'Give --start to plan a freeze, or --id to change a planned one.' );
+		}
 
 		if ( isset( $assoc_args['sites'] ) ) {
 			if ( ! $planner->is_network() ) {
@@ -619,6 +717,11 @@ final class Command {
 		\WP_CLI::line( 'Visitor submissions paused: ' . ( $this->state->get( 'visitors' ) ? 'yes' : 'no' ) );
 		\WP_CLI::line( 'Scheduled tasks paused:     ' . ( $this->state->get( 'cron' ) ? 'yes' : 'no' ) );
 		\WP_CLI::line( 'Blocked so far:             ' . $this->log->count( $this->state->log_since() ) );
+
+		$until = $this->grace ? $this->grace->until() : 0;
+		if ( $this->grace && $until ) {
+			\WP_CLI::line( sprintf( 'Payments under way:         %s %s, %d order(s) came through', $this->grace->open() ? 'can finish until' : 'could finish until', wp_date( 'Y-m-d H:i', $until ), count( $this->grace->orders() ) ) );
+		}
 
 		$green = $this->state->green_status();
 		if ( '' !== $green ) {
@@ -930,5 +1033,138 @@ final class Command {
 		);
 
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, $columns );
+	}
+
+	/**
+	 * Lists, posts or discards the comments kept while the site was frozen.
+	 *
+	 * Visitors who comment during a freeze are told it is saved. They are
+	 * posted as normal comments (moderation and spam checks apply) shortly after
+	 * the freeze ends, and `replay` does it now.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [<task>]
+	 * : list (default), replay, discard, enable or disable. Enable and disable turn on keeping comments during a freeze.
+	 *
+	 * [--id=<id>]
+	 * : For discard: one entry. Without it, every held comment is discarded.
+	 *
+	 * [--format=<format>]
+	 * : For list: table, json, csv or count.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-read-only-mode held
+	 *     wp axle-read-only-mode held replay
+	 *     wp axle-read-only-mode held enable
+	 *     wp axle-read-only-mode held discard --id=3fa9c2d41b7e66a1
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function held( array $args, array $assoc_args ): void {
+		$task = $args[0] ?? 'list';
+
+		if ( 'replay' === $task ) {
+			if ( $this->state->is_frozen() ) {
+				\WP_CLI::error( 'The site is still frozen. Unfreeze it first.' );
+			}
+
+			$result = $this->held->replay();
+			\WP_CLI::success( sprintf( 'Posted %1$d, dropped %2$d, %3$d left.', $result['posted'], $result['dropped'], $result['left'] ) );
+			return;
+		}
+
+		if ( in_array( $task, array( 'enable', 'disable' ), true ) ) {
+			$this->settings_for( array() )->save_hold( 'enable' === $task );
+			\WP_CLI::success( 'enable' === $task ? 'Comments sent during a freeze are kept.' : 'Comments sent during a freeze are refused.' );
+			return;
+		}
+
+		if ( 'discard' === $task ) {
+			$gone = $this->held->discard( isset( $assoc_args['id'] ) ? (string) $assoc_args['id'] : '' );
+			\WP_CLI::success( sprintf( 'Discarded %d.', $gone ) );
+			return;
+		}
+
+		if ( 'list' !== $task ) {
+			\WP_CLI::error( 'Unknown task. Use list, replay, discard, enable or disable.' );
+		}
+
+		$rows = array_map(
+			static function ( array $entry ): array {
+				return array(
+					'id'      => (string) ( $entry['id'] ?? '' ),
+					'time'    => gmdate( 'Y-m-d H:i:s', (int) ( $entry['time'] ?? 0 ) ),
+					'type'    => (string) ( $entry['type'] ?? '' ),
+					'post'    => (int) ( $entry['post'] ?? 0 ),
+					'author'  => (string) ( $entry['author'] ?? '' ),
+					'content' => wp_trim_words( (string) ( $entry['content'] ?? '' ), 12 ),
+				);
+			},
+			$this->held->all()
+		);
+
+		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'id', 'time', 'type', 'post', 'author', 'content' ) );
+	}
+
+	/**
+	 * Lists the people who asked to be emailed when the freeze ends, or sends the emails now.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--send]
+	 * : Email them now and clear the list. The site must not be frozen.
+	 *
+	 * [--clear]
+	 * : Empty the list without emailing.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-read-only-mode waiting
+	 *     wp axle-read-only-mode waiting --send
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function waiting( array $args, array $assoc_args ): void {
+		unset( $args );
+
+		if ( isset( $assoc_args['clear'] ) ) {
+			foreach ( $this->waiting->all() as $user_id ) {
+				$this->waiting->forget( $user_id );
+			}
+			\WP_CLI::success( 'Cleared.' );
+			return;
+		}
+
+		if ( isset( $assoc_args['send'] ) ) {
+			if ( $this->state->is_frozen() ) {
+				\WP_CLI::error( 'The site is still frozen.' );
+			}
+
+			\WP_CLI::success( sprintf( 'Sent %d.', $this->waiting->notify() ) );
+			return;
+		}
+
+		$users = array_filter( array_map( 'get_userdata', $this->waiting->all() ) );
+		\WP_CLI\Utils\format_items(
+			'table',
+			array_map(
+				static function ( $user ): array {
+					return array(
+						'id'    => (int) $user->ID,
+						'login' => (string) $user->user_login,
+						'email' => (string) $user->user_email,
+					);
+				},
+				$users
+			),
+			array( 'id', 'login', 'email' )
+		);
 	}
 }

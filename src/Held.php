@@ -1,0 +1,578 @@
+<?php
+/**
+ * Keeps comments sent during a freeze and posts them when it ends.
+ *
+ * @package AryanX\Axle\ReadOnlyMode
+ */
+
+namespace AryanX\Axle\ReadOnlyMode;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * A visitor who comments while the site is frozen is told it is saved, and
+ * the comment is posted as a normal comment (moderation, spam checks and
+ * notifications run as usual) once the freeze is over.
+ *
+ * Comments are the built-in kind. Other plugins can hold their own forms
+ * with `hold()` and replay them with the `axle_read_only_mode_replay_held`
+ * filter.
+ *
+ * Personal data: the name, email, address and text of the comment are kept
+ * until they are replayed or discarded, and never longer than the
+ * retention period. The privacy tools export and erase them by email address.
+ */
+final class Held implements Service {
+
+	public const OPTION = 'axle_read_only_mode_held';
+	public const CRON   = 'axle_read_only_mode_replay_cron';
+
+	/**
+	 * Saved freeze.
+	 *
+	 * @var State
+	 */
+	private State $state;
+
+	/**
+	 * This site's settings.
+	 *
+	 * @var Settings
+	 */
+	private Settings $settings;
+
+	/**
+	 * Sets up the service.
+	 *
+	 * @param State         $state    Saved freeze.
+	 * @param Settings|null $settings This site's settings. Default: the saved ones.
+	 */
+	public function __construct( State $state, ?Settings $settings = null ) {
+		$this->state    = $state;
+		$this->settings = $settings ?? new Settings();
+	}
+
+	/**
+	 * Hooks: replay after a freeze, privacy tools.
+	 */
+	public function register(): void {
+		add_action( 'axle_read_only_mode_ended', array( $this, 'on_ended' ), 30, 2 );
+		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_ended' ), 30, 2 );
+		add_action( self::CRON, array( $this, 'run' ) );
+		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'add_exporter' ) );
+		add_filter( 'wp_privacy_personal_data_erasers', array( $this, 'add_eraser' ) );
+		add_action( 'admin_init', array( $this, 'privacy_policy' ) );
+	}
+
+	/**
+	 * Whether visitor comments are kept during a freeze.
+	 *
+	 * @return bool
+	 */
+	public function enabled(): bool {
+		/**
+		 * Filters whether comments sent during a freeze are kept and posted when it ends.
+		 *
+		 * @param bool $enabled Default: the "Keep them" setting, off until someone turns it on.
+		 */
+		return (bool) apply_filters( 'axle_read_only_mode_hold_submissions', $this->settings->hold() );
+	}
+
+	/**
+	 * Held submissions, newest last. Entries past the retention period are dropped.
+	 *
+	 * @return array[]
+	 */
+	public function all(): array {
+		$saved = get_option( self::OPTION, array() );
+		$saved = is_array( $saved ) ? array_values( array_filter( $saved, 'is_array' ) ) : array();
+
+		/**
+		 * Filters how many days a held submission is kept when nobody replays it.
+		 *
+		 * @param int $days Default 30. At least 1.
+		 */
+		$oldest = time() - max( 1, (int) apply_filters( 'axle_read_only_mode_held_retention_days', 30 ) ) * DAY_IN_SECONDS;
+		$fresh  = array_values(
+			array_filter(
+				$saved,
+				static function ( array $entry ) use ( $oldest ): bool {
+					return (int) ( $entry['time'] ?? 0 ) >= $oldest;
+				}
+			)
+		);
+
+		return $fresh;
+	}
+
+	/**
+	 * Saves the list, or removes the option when it is empty.
+	 *
+	 * @param array[] $entries Entries to keep.
+	 */
+	private static function save( array $entries ): void {
+		if ( $entries ) {
+			update_option( self::OPTION, array_values( $entries ), false );
+			return;
+		}
+
+		delete_option( self::OPTION );
+	}
+
+	/**
+	 * Number of held submissions.
+	 *
+	 * @return int
+	 */
+	public function count(): int {
+		return count( $this->all() );
+	}
+
+	/**
+	 * Words for a visitor whose comment was kept.
+	 *
+	 * @return string
+	 */
+	public function message(): string {
+		/**
+		 * Filters what a visitor reads when their comment was kept for later.
+		 *
+		 * @param string $message Default says it is saved and will be posted when the site is back.
+		 */
+		return (string) apply_filters( 'axle_read_only_mode_held_message', __( 'Thanks. Your comment is saved and will be posted when the site is back, usually within a few minutes.', 'axle-read-only-mode' ) );
+	}
+
+	/**
+	 * Keeps the comment being posted, if this request is one that can be kept.
+	 *
+	 * @param string $method Request method.
+	 * @param string $uri    Requested path and query.
+	 * @return bool Whether it was kept.
+	 */
+	public function capture( string $method, string $uri ): bool {
+		if ( 'POST' !== $method || 'wp-comments-post.php' !== basename( (string) wp_parse_url( $uri, PHP_URL_PATH ) ) || ! $this->enabled() ) {
+			return false;
+		}
+
+		$post_id = absint( Request::posted( 'comment_post_ID' ) );
+		$post    = $post_id ? get_post( $post_id ) : null;
+		// Nothing is kept for a post the person could not see or comment on, so a freeze never hides that from them. A freeze closes comments for everyone, so the post's own setting is read, not comments_open().
+		if ( ! $post || 'publish' !== $post->post_status || post_password_required( $post ) || 'open' !== $post->comment_status ) {
+			return false;
+		}
+
+		$content = Request::posted( 'comment' );
+		if ( '' === $content ) {
+			return false;
+		}
+
+		$user_id = get_current_user_id();
+		$entry   = array(
+			'type'    => 'comment',
+			'time'    => time(),
+			'post'    => $post_id,
+			'user'    => $user_id,
+			'content' => $content,
+			'parent'  => absint( Request::posted( 'comment_parent' ) ),
+		);
+
+		if ( $user_id ) {
+			$user = wp_get_current_user();
+
+			$entry['author'] = (string) $user->display_name;
+			$entry['email']  = (string) $user->user_email;
+			$entry['url']    = (string) $user->user_url;
+		} else {
+			$entry['author'] = sanitize_text_field( Request::posted( 'author' ) );
+			$entry['email']  = sanitize_email( Request::posted( 'email' ) );
+			$entry['url']    = esc_url_raw( Request::posted( 'url' ) );
+
+			// The site asks for a name and a valid email: do not keep one that would be refused later.
+			if ( get_option( 'require_name_email' ) && ( '' === $entry['author'] || ! is_email( $entry['email'] ) ) ) {
+				return false;
+			}
+		}
+
+		return $this->hold( $entry );
+	}
+
+	/**
+	 * Keeps one submission to replay later.
+	 *
+	 * @param array $entry type, post, content, and for a comment author, email, url, parent and user. Other plugins add their own keys.
+	 * @return bool Whether it was kept. False when the list is full.
+	 */
+	public function hold( array $entry ): bool {
+		$entry = array_merge(
+			array(
+				'type'  => 'comment',
+				'time'  => time(),
+				'tries' => 0,
+			),
+			$entry
+		);
+
+		$all  = $this->all();
+		$hash = md5( wp_json_encode( array( $entry['type'], $entry['post'] ?? 0, $entry['email'] ?? '', $entry['content'] ?? '', $entry['data'] ?? '' ) ) );
+
+		// Pressing the button twice keeps one.
+		foreach ( $all as $held ) {
+			if ( ( $held['hash'] ?? '' ) === $hash ) {
+				return true;
+			}
+		}
+
+		/**
+		 * Filters how many submissions are kept during one freeze.
+		 *
+		 * @param int $limit Default 200.
+		 */
+		if ( count( $all ) >= max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) ) ) {
+			return false;
+		}
+
+		$entry['hash'] = $hash;
+		$entry['id']   = substr( $hash, 0, 12 ) . dechex( $entry['time'] );
+		$all[]         = $entry;
+		update_option( self::OPTION, $all, false );
+
+		/**
+		 * Fires when a submission is kept to be posted when the freeze ends.
+		 *
+		 * @param array $entry The submission: id, type, time, post, author, email, content and more. Personal data.
+		 */
+		do_action( 'axle_read_only_mode_held', $entry );
+
+		return true;
+	}
+
+	/**
+	 * Removes held submissions without posting them.
+	 *
+	 * @param string $id One entry's ID, or empty for all.
+	 * @return int Entries removed.
+	 */
+	public function discard( string $id = '' ): int {
+		$all  = $this->all();
+		$kept = '' === $id ? array() : array_values(
+			array_filter(
+				$all,
+				static function ( array $entry ) use ( $id ): bool {
+					return ( $entry['id'] ?? '' ) !== $id;
+				}
+			)
+		);
+
+		$gone = count( $all ) - count( $kept );
+		if ( $gone ) {
+			self::save( $kept );
+
+			/**
+			 * Fires when held submissions are discarded without being posted.
+			 *
+			 * @param int    $gone Entries removed.
+			 * @param string $id   The entry, or empty for all.
+			 */
+			do_action( 'axle_read_only_mode_held_discarded', $gone, $id );
+		}
+
+		return $gone;
+	}
+
+	/**
+	 * A freeze ended: replay shortly, from WP-Cron, so the person who unfroze is not kept waiting.
+	 *
+	 * @param array  $freeze   The freeze that ended.
+	 * @param string $ended_by How it ended.
+	 */
+	public function on_ended( $freeze = array(), $ended_by = 'user' ): void {
+		unset( $freeze );
+		if ( 'replaced' === $ended_by || ! $this->count() ) {
+			return;
+		}
+
+		$this->schedule( 30 );
+	}
+
+	/**
+	 * Schedules a replay.
+	 *
+	 * @param int $delay Seconds from now.
+	 */
+	private function schedule( int $delay ): void {
+		if ( ! wp_next_scheduled( self::CRON ) ) {
+			wp_schedule_single_event( time() + $delay, self::CRON );
+		}
+	}
+
+	/**
+	 * WP-Cron event: replay a batch, and come back for the rest.
+	 */
+	public function run(): void {
+		if ( $this->state->is_frozen() ) {
+			// Still frozen. The next end schedules it again.
+			return;
+		}
+
+		if ( $this->replay()['left'] ) {
+			$this->schedule( 60 );
+		}
+	}
+
+	/**
+	 * Posts held submissions, oldest first.
+	 *
+	 * @param int $batch How many to try. 0 for the default.
+	 * @return array{posted: int, failed: int, dropped: int, left: int}
+	 */
+	public function replay( int $batch = 0 ): array {
+		$result = array(
+			'posted'  => 0,
+			'failed'  => 0,
+			'dropped' => 0,
+			'left'    => 0,
+		);
+
+		if ( $this->state->is_frozen() ) {
+			$result['left'] = $this->count();
+
+			return $result;
+		}
+
+		/**
+		 * Filters how many held submissions are posted in one run.
+		 *
+		 * @param int $batch Default 25.
+		 */
+		$batch = $batch > 0 ? $batch : max( 1, (int) apply_filters( 'axle_read_only_mode_replay_batch', 25 ) );
+		$all   = $this->all();
+		$keep  = array();
+
+		foreach ( $all as $index => $entry ) {
+			if ( $index >= $batch ) {
+				$keep[] = $entry;
+				continue;
+			}
+
+			$done = $this->replay_one( $entry );
+			if ( true === $done ) {
+				++$result['posted'];
+			} elseif ( false === $done ) {
+				++$result['dropped'];
+			} else {
+				// A temporary failure: keep it, but give up after three tries.
+				$entry['tries'] = (int) ( $entry['tries'] ?? 0 ) + 1;
+				if ( $entry['tries'] < 3 ) {
+					$keep[] = $entry;
+				} else {
+					++$result['dropped'];
+				}
+				++$result['failed'];
+			}
+		}
+
+		self::save( $keep );
+		$result['left'] = count( $keep );
+
+		/**
+		 * Fires after a run of held submissions was posted.
+		 *
+		 * @param array $result posted, failed, dropped and left.
+		 */
+		do_action( 'axle_read_only_mode_replayed', $result );
+
+		return $result;
+	}
+
+	/**
+	 * Posts one held submission.
+	 *
+	 * @param array $entry The submission.
+	 * @return bool|null True when posted, false when it can never be posted (drop it), null for a temporary failure.
+	 */
+	private function replay_one( array $entry ): ?bool {
+		/**
+		 * Filters how a held submission is replayed. For forms other than comments.
+		 *
+		 * Return null to leave it to the built-in comment replay (or drop an
+		 * unknown type), true when posted, false when it can never be posted,
+		 * or a WP_Error for a failure worth another try.
+		 *
+		 * @param bool|\WP_Error|null $done  Default null.
+		 * @param array               $entry The submission.
+		 */
+		$done = apply_filters( 'axle_read_only_mode_replay_held', null, $entry );
+		if ( null !== $done ) {
+			return is_wp_error( $done ) ? null : (bool) $done;
+		}
+
+		if ( 'comment' !== ( $entry['type'] ?? '' ) ) {
+			return false;
+		}
+
+		$post_id = (int) ( $entry['post'] ?? 0 );
+		$post    = $post_id ? get_post( $post_id ) : null;
+		// The post may have been unpublished or closed to comments while the site was frozen.
+		if ( ! $post || 'publish' !== $post->post_status || ! comments_open( $post_id ) ) {
+			return false;
+		}
+
+		$gmt  = gmdate( 'Y-m-d H:i:s', (int) $entry['time'] );
+		$data = array(
+			'comment_post_ID'      => $post_id,
+			'comment_author'       => (string) ( $entry['author'] ?? '' ),
+			'comment_author_email' => (string) ( $entry['email'] ?? '' ),
+			'comment_author_url'   => (string) ( $entry['url'] ?? '' ),
+			'comment_content'      => (string) ( $entry['content'] ?? '' ),
+			'comment_parent'       => (int) ( $entry['parent'] ?? 0 ),
+			'comment_type'         => 'comment',
+			'user_id'              => (int) ( $entry['user'] ?? 0 ),
+			'comment_date_gmt'     => $gmt,
+			'comment_date'         => get_date_from_gmt( $gmt ),
+		);
+
+		// Many comments from one place would trip the flood check, which only guards against live floods.
+		add_filter( 'wp_is_comment_flood', '__return_false', 99 );
+		$id = wp_new_comment( wp_slash( $data ), true );
+		remove_filter( 'wp_is_comment_flood', '__return_false', 99 );
+
+		if ( is_wp_error( $id ) ) {
+			// A duplicate or a refusal by the site's rules will not change on a retry.
+			return in_array( $id->get_error_code(), array( 'comment_duplicate', 'comment_flood' ), true ) ? false : null;
+		}
+
+		/**
+		 * Fires after a held comment was posted.
+		 *
+		 * @param int   $comment_id The new comment.
+		 * @param array $entry      The held submission.
+		 */
+		do_action( 'axle_read_only_mode_replayed_comment', (int) $id, $entry );
+
+		return true;
+	}
+
+	/**
+	 * Adds held submissions to Tools > Export Personal Data.
+	 *
+	 * @param array $exporters Registered exporters.
+	 * @return array
+	 */
+	public function add_exporter( $exporters ): array {
+		$exporters['axle-read-only-mode-held'] = array(
+			'exporter_friendly_name' => __( 'Axle Read-Only Mode: submissions held during a freeze', 'axle-read-only-mode' ),
+			'callback'               => array( $this, 'export' ),
+		);
+
+		return (array) $exporters;
+	}
+
+	/**
+	 * Adds held submissions to Tools > Erase Personal Data.
+	 *
+	 * @param array $erasers Registered erasers.
+	 * @return array
+	 */
+	public function add_eraser( $erasers ): array {
+		$erasers['axle-read-only-mode-held'] = array(
+			'eraser_friendly_name' => __( 'Axle Read-Only Mode: submissions held during a freeze', 'axle-read-only-mode' ),
+			'callback'             => array( $this, 'erase' ),
+		);
+
+		return (array) $erasers;
+	}
+
+	/**
+	 * Personal data exporter.
+	 *
+	 * @param string $email Email address.
+	 * @return array{data: array, done: bool}
+	 */
+	public function export( $email ): array {
+		$data = array();
+		foreach ( $this->all() as $entry ) {
+			if ( ! self::is_from( $entry, (string) $email ) ) {
+				continue;
+			}
+
+			$data[] = array(
+				'group_id'    => 'axle-read-only-mode-held',
+				'group_label' => __( 'Comments held during a freeze', 'axle-read-only-mode' ),
+				'item_id'     => 'axle-read-only-mode-held-' . ( $entry['id'] ?? '' ),
+				'data'        => array(
+					array(
+						'name'  => __( 'Date', 'axle-read-only-mode' ),
+						'value' => gmdate( 'Y-m-d H:i:s', (int) $entry['time'] ),
+					),
+					array(
+						'name'  => __( 'Name', 'axle-read-only-mode' ),
+						'value' => (string) ( $entry['author'] ?? '' ),
+					),
+					array(
+						'name'  => __( 'Comment', 'axle-read-only-mode' ),
+						'value' => (string) ( $entry['content'] ?? '' ),
+					),
+				),
+			);
+		}
+
+		return array(
+			'data' => $data,
+			'done' => true,
+		);
+	}
+
+	/**
+	 * Personal data eraser: removes the held submissions from this email address.
+	 *
+	 * @param string $email Email address.
+	 * @return array{items_removed: bool, items_retained: bool, messages: string[], done: bool}
+	 */
+	public function erase( $email ): array {
+		$all     = $this->all();
+		$kept    = array_values(
+			array_filter(
+				$all,
+				function ( array $entry ) use ( $email ): bool {
+					return ! self::is_from( $entry, (string) $email );
+				}
+			)
+		);
+		$removed = count( $kept ) !== count( $all );
+		if ( $removed ) {
+			self::save( $kept );
+		}
+
+		return array(
+			'items_removed'  => $removed,
+			'items_retained' => false,
+			'messages'       => array(),
+			'done'           => true,
+		);
+	}
+
+	/**
+	 * Whether a held submission came from an email address.
+	 *
+	 * @param array  $entry The submission.
+	 * @param string $email Email address.
+	 * @return bool
+	 */
+	private static function is_from( array $entry, string $email ): bool {
+		return '' !== $email && 0 === strcasecmp( (string) ( $entry['email'] ?? '' ), $email );
+	}
+
+	/**
+	 * Suggested text for Settings > Privacy.
+	 */
+	public function privacy_policy(): void {
+		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
+			return;
+		}
+
+		wp_add_privacy_policy_content(
+			__( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
+			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address and website until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
+		);
+	}
+}

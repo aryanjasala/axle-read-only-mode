@@ -7,7 +7,7 @@ const EVENTS = [ 'started', 'ended', 'expired', 'extended', 'scheduled_start' ];
 const mail = () => JSON.parse( wpEval( 'echo wp_json_encode( get_option( "aro_e2e_mail", array() ) );' ) );
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'aro_e2e_mail' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings', 'axle_read_only_mode_plans', 'aro_e2e_mail' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {
@@ -42,23 +42,23 @@ test.describe( 'Email when a freeze starts or ends', () => {
 	test( 'settings: on or off, recipients and events, with bad addresses reported', async ( { page } ) => {
 		await page.goto( SETTINGS );
 		await expect( page.getByLabel( 'Send an email when a freeze changes' ) ).not.toBeChecked();
-		await expect( page.locator( '#aro-notify-recipients' ) ).toHaveAttribute( 'placeholder', 'admin@example.com' );
+		await expect( page.locator( '#axle-rom-notify-recipients' ) ).toHaveAttribute( 'placeholder', 'admin@example.com' );
 
 		await page.getByLabel( 'Send an email when a freeze changes' ).check();
-		await page.locator( '#aro-notify-recipients' ).fill( 'ops@example.com\nnot-an-address\npager@example.com' );
+		await page.locator( '#axle-rom-notify-recipients' ).fill( 'ops@example.com\nnot-an-address\npager@example.com' );
 		await page.getByLabel( 'A freeze is extended' ).check();
 		await page.getByLabel( 'A freeze ends by itself at its end time' ).uncheck();
 		await page.getByRole( 'button', { name: 'Save settings' } ).click();
 
-		await expect( page.locator( '.aro-rejected' ) ).toContainText( 'not-an-address' );
-		await expect( page.locator( '.aro-rejected' ) ).toContainText( 'Email recipients' );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toContainText( 'not-an-address' );
+		await expect( page.locator( '.axle-rom-rejected' ) ).toContainText( 'Email recipients' );
 		expect( JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_settings" )["notify"] );' ) ) ).toEqual( {
 			enabled: true,
 			recipients: [ 'ops@example.com', 'pager@example.com' ],
 			events: [ 'started', 'ended', 'extended' ],
 		} );
 		await expect( page.getByLabel( 'Send an email when a freeze changes' ) ).toBeChecked();
-		await expect( page.locator( '#aro-notify-recipients' ) ).toHaveValue( 'ops@example.com\npager@example.com' );
+		await expect( page.locator( '#axle-rom-notify-recipients' ) ).toHaveValue( 'ops@example.com\npager@example.com' );
 	} );
 
 	test( 'a freeze says who, why and until when; its end says how much was blocked and links to the list', async ( { rest } ) => {
@@ -121,6 +121,28 @@ test.describe( 'Email when a freeze starts or ends', () => {
 		expect( sent ).toHaveLength( 1 );
 		expect( sent[ 0 ].subject ).toContain( 'Scheduled freeze started' );
 		expect( sent[ 0 ].message ).toContain( 'Why: Release night' );
+	} );
+
+	test( 'with the default boxes, a planned freeze and one set with "At" both send their start email', async ( { page } ) => {
+		turnOn( [ 'started', 'ended', 'expired' ] );
+
+		wp( 'axle-read-only-mode', 'plan', `--start=${ wpEval( "echo wp_date( 'Y-m-d H:i', time() + 2 * HOUR_IN_SECONDS );" ) }`, '--minutes=30', '--reason=Planned deploy' );
+		wpEval( '$p = get_option( "axle_read_only_mode_plans" ); $k = array_key_first( $p ); $p[ $k ]["start"] = time() - 5; update_option( "axle_read_only_mode_plans", $p );' );
+		await page.goto( '/' );
+		await page.goto( '/' );
+		expect( mail().map( ( email ) => email.subject.replace( /^\[[^\]]+\] /, '' ) ) ).toEqual( [ 'Scheduled freeze started' ] );
+		expect( mail()[ 0 ].message ).toContain( 'Why: Planned deploy' );
+
+		wp( 'axle-read-only-mode', 'off' );
+		wp( 'option', 'delete', 'aro_e2e_mail' );
+		wpEval( 'delete_transient( "axle_read_only_mode_mail_scheduled_start" );' );
+
+		wpEval( 'AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer()->freeze( array( "start" => time() + 3600, "minutes" => 30, "reason" => "At deploy" ) );' );
+		wpEval( '$s = get_option( "axle_read_only_mode_state" ); $s["start"] = time() - 5; $s["end"] = time() + 1800; update_option( "axle_read_only_mode_state", $s );' );
+		await page.goto( '/' );
+		expect( mail().map( ( email ) => email.subject.replace( /^\[[^\]]+\] /, '' ) ) ).toEqual( [ 'Scheduled freeze started' ] );
+		expect( mail()[ 0 ].message ).toContain( 'Why: At deploy' );
+		wp( 'axle-read-only-mode', 'off' );
 	} );
 
 	test( 'WP-CLI turns emails on and off and lists the settings', () => {

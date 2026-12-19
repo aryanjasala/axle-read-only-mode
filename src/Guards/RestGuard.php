@@ -7,7 +7,6 @@
 
 namespace AryanX\Axle\ReadOnlyMode\Guards;
 
-use AryanX\Axle\ReadOnlyMode\Abilities;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Service;
 
@@ -19,9 +18,10 @@ defined( 'ABSPATH' ) || exit;
 final class RestGuard implements Service {
 
 	/**
-	 * REST routes that use POST without saving anything.
+	 * REST routes that use POST without saving anything: block previews, and
+	 * FacetWP's product and post filters, which post on every click.
 	 */
-	private const READ_ONLY_ROUTES = array( '/wp/v2/block-renderer/' );
+	private const READ_ONLY_ROUTES = array( '/wp/v2/block-renderer/', '/facetwp/v1/refresh' );
 
 	/**
 	 * Stops requests.
@@ -68,7 +68,7 @@ final class RestGuard implements Service {
 		/**
 		 * Filters the REST routes that only read, even when called with POST.
 		 *
-		 * @param string[] $routes Route prefixes. Default /wp/v2/block-renderer/.
+		 * @param string[] $routes Route prefixes. Default /wp/v2/block-renderer/ and /facetwp/v1/refresh.
 		 */
 		foreach ( (array) apply_filters( 'axle_read_only_mode_read_only_routes', self::READ_ONLY_ROUTES ) as $route ) {
 			if ( 0 === strpos( $request->get_route(), $route ) ) {
@@ -87,6 +87,10 @@ final class RestGuard implements Service {
 		// A freeze that does not cover this route's area leaves it alone, and does not log it.
 		$area = Scopes::rest_area( $request->get_route(), $request->get_method() );
 		if ( ! $state->freezes( $area ) ) {
+			return $result;
+		}
+
+		if ( $this->blocker->let_payment_finish( 'REST ' . $request->get_method() . ' ' . $request->get_route(), 'rest', $area, $request ) ) {
 			return $result;
 		}
 
@@ -116,20 +120,16 @@ final class RestGuard implements Service {
 	/**
 	 * Whether a request runs abilities, which are checked one by one instead.
 	 *
-	 * Axle Read-Only Mode's own abilities always get through, or an agent could
-	 * freeze the site and never unfreeze it. On WordPress 7.1 and later every
-	 * ability run gets through here, because Abilities refuses each one that
-	 * writes, wherever it is called from. Older versions have no way to tell,
-	 * so other abilities stay blocked.
+	 * On WordPress 7.1 and later every ability run gets through here, because
+	 * Abilities refuses each one that writes, wherever it is called from. Older
+	 * versions have no way to tell, so an ability run that is not a read stays
+	 * blocked. Axle Read-Only Mode's own abilities only read, and reads are
+	 * never blocked.
 	 *
 	 * @param string $route REST route.
 	 * @return bool
 	 */
 	private function is_ability_route( string $route ): bool {
-		if ( 0 === strpos( $route, '/wp-abilities/v1/abilities/' . Abilities::CATEGORY . '/' ) ) {
-			return true;
-		}
-
 		if ( ! class_exists( 'WP_Filter_Sentinel' ) ) {
 			return false;
 		}

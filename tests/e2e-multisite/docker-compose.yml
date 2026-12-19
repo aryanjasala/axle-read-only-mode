@@ -1,6 +1,6 @@
 # A multisite WordPress for the network end-to-end tests:
-#   docker compose -f tests/e2e-multisite/docker-compose.yml up -d
-#   npx playwright test -c tests/e2e-multisite/playwright.config.js
+#   npm run env:multisite:start
+#   npm run test:e2e:multisite
 # It listens on http://localhost:8921 with its own database and files, so it never touches the
 # single-site test site on 8911. The plugin is mounted read-only, like in tests/e2e/env.
 name: axle-read-only-mode-e2e-ms

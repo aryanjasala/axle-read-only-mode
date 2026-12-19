@@ -9,18 +9,19 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 
 /**
  * Removes every Axle Read-Only Mode option from the current site: the freeze,
- * the settings, the log, the history, and the one-time markers and the email
+ * the settings, the log, the history, held comments, the people waiting for the end, and the one-time markers and the email
  * rate limit marks that carry the freeze's start time in their names.
  */
 function axle_read_only_mode_uninstall_site(): void {
 	global $wpdb;
 
-	foreach ( array( 'state', 'log', 'history', 'settings', 'plans', 'start_findings' ) as $name ) {
+	foreach ( array( 'state', 'log', 'history', 'settings', 'plans', 'start_findings', 'held', 'waiting' ) as $name ) {
 		delete_option( 'axle_read_only_mode_' . $name );
 	}
 
 	// The one event that checks the hard limit of a freeze that waits for the smoke test.
 	wp_clear_scheduled_hook( 'axle_read_only_mode_green_deadline' );
+	wp_clear_scheduled_hook( 'axle_read_only_mode_replay_cron' );
 
 	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off cleanup on uninstall.
 	foreach ( array( 'axle_read_only_mode_', '_transient_axle_read_only_mode_', '_transient_timeout_axle_read_only_mode_' ) as $prefix ) {

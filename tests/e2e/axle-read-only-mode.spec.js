@@ -1,11 +1,11 @@
-const { test, expect, wp, wpEval, openEditor } = require( './utils' );
+const { test, expect, wp, wpEval, openEditor, EDITOR_NOTICE } = require( './utils' );
 
 const PAGE = '/wp-admin/tools.php?page=axle-read-only-mode';
 // Must-use plugin with throwaway abilities for the abilities test.
 const FIXTURE = 'aro-e2e-abilities.php';
 
 const reset = () => {
-	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_history', 'axle_read_only_mode_settings' ] ) {
+	for ( const option of [ 'axle_read_only_mode_state', 'axle_read_only_mode_log', 'axle_read_only_mode_tally_since', 'axle_read_only_mode_tally_blocked', 'axle_read_only_mode_tally_allowed', 'axle_read_only_mode_history', 'axle_read_only_mode_settings' ] ) {
 		try {
 			wp( 'option', 'delete', option );
 		} catch ( error ) {
@@ -31,25 +31,27 @@ test.describe( 'Axle Read-Only Mode', () => {
 
 	test( 'freezing from the screen locks editing, the REST API and settings', async ( { page, rest } ) => {
 		await page.goto( PAGE );
-		await page.locator( '#aro-reason' ).fill( 'Moving servers' );
-		await page.locator( '#aro-minutes' ).selectOption( '60' );
+		await page.locator( '#axle-rom-reason' ).fill( 'Moving servers' );
+		await page.locator( '#axle-rom-minutes' ).selectOption( '60' );
 		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
 
-		await expect( page.locator( '.aro-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
-		await expect( page.locator( '.aro-reason' ) ).toHaveText( 'Moving servers' );
-		await expect( page.locator( '.aro-countdown' ) ).toHaveText( /^Ends in (59|60):\d\d$/ );
+		await expect( page.locator( '.axle-rom-status .axle-card__title' ) ).toHaveText( 'The site is frozen' );
+		await expect( page.locator( '.axle-rom-reason' ) ).toHaveText( 'Moving servers' );
+		await expect( page.locator( '.axle-rom-countdown' ) ).toHaveText( /^Ends in (59|60):\d\d$/ );
 		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode' ) ).toContainText( 'Frozen until' );
 
 		await openEditor( page, postId );
-		await expect( page.locator( '.components-notice' ).filter( { hasText: 'This site is frozen for maintenance' } ) ).toBeVisible();
+		await expect( page.locator( EDITOR_NOTICE ).filter( { hasText: 'This site is frozen for maintenance' } ) ).toBeVisible();
 		expect( await page.evaluate( () => window.wp.data.select( 'core/editor' ).isPostSavingLocked() ) ).toBe( true );
 
 		const save = await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Changed during freeze' } );
 		expect( save.status ).toBe( 423 );
 		expect( save.body.code ).toBe( 'axle_read_only_mode' );
 
+		// Outside its own screen the plugin adds no notice: the toolbar says why the site is frozen.
 		await page.goto( '/wp-admin/options-general.php' );
-		await expect( page.locator( '.axle-read-only-mode-notice' ) ).toContainText( 'Reason: Moving servers' );
+		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode-message' ) ).toContainText( 'Reason: Moving servers' );
+		await expect( page.locator( '.notice.axle-read-only-mode-notice' ) ).toHaveCount( 0 );
 		const response = await Promise.all( [ page.waitForResponse( ( r ) => r.url().endsWith( '/wp-admin/options.php' ) ), page.locator( '#submit' ).click() ] );
 		expect( response[ 0 ].status() ).toBe( 423 );
 		await expect( page.locator( 'body' ) ).toContainText( 'This site is frozen for maintenance' );
@@ -84,7 +86,7 @@ test.describe( 'Axle Read-Only Mode', () => {
 		await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Blocked edit' } );
 
 		await page.goto( PAGE );
-		const blocked = page.locator( '.aro-blocked' );
+		const blocked = page.locator( '.axle-rom-blocked' );
 		await expect( blocked.locator( 'h2' ) ).toHaveText( 'Blocked during this freeze (1)' );
 		await expect( blocked ).toContainText( `REST POST /wp/v2/posts/${ postId }` );
 		await expect( blocked ).toContainText( 'admin' );
@@ -96,11 +98,11 @@ test.describe( 'Axle Read-Only Mode', () => {
 
 		await page.getByRole( 'button', { name: 'Unfreeze now' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'The site is unfrozen.' );
-		const history = page.locator( '.aro-history tbody tr' ).first();
+		const history = page.locator( '.axle-rom-history tbody tr' ).first();
 		await expect( history ).toContainText( 'DB swap' );
 		await expect( history ).toContainText( 'Unfrozen' );
 		await expect( history.locator( '.num' ) ).toHaveText( '1' );
-		await expect( page.locator( '.aro-blocked h2' ) ).toHaveText( 'Blocked during the last freeze (1)' );
+		await expect( page.locator( '.axle-rom-blocked h2' ) ).toHaveText( 'Blocked during the last freeze (1)' );
 	} );
 
 	test( 'bots cannot flood the log, and the log takes part in the privacy tools', async ( { browser, rest } ) => {
@@ -116,6 +118,8 @@ test.describe( 'Axle Read-Only Mode', () => {
 
 		const log = JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_log" ) );' ) );
 		expect( log.filter( ( entry ) => ! entry.user ) ).toHaveLength( 10 );
+		// The list keeps the first few visitors, the count has every attempt.
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'Blocked so far:             15' );
 		expect( log.map( ( entry ) => entry.where ).join( ' ' ) ).not.toContain( '?email=' );
 		expect( log[ 0 ] ).toMatchObject( { user: 1, source: 'rest' } );
 
@@ -132,7 +136,7 @@ test.describe( 'Axle Read-Only Mode', () => {
 		expect( wp( 'axle-read-only-mode', 'log', '--format=json' ) ).toContain( '(removed)' );
 	} );
 
-	test( 'abilities: an agent can check, freeze and unfreeze, and other abilities that write are refused', async ( { rest } ) => {
+	test( 'abilities: an agent can read the freeze but not change it, and other abilities that write are refused', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const run = ( name, method, input ) => {
 			const path = `/wp-abilities/v1/abilities/axle-read-only-mode/${ name }/run`;
@@ -145,19 +149,27 @@ test.describe( 'Axle Read-Only Mode', () => {
 
 		const listed = await rest( 'GET', '/wp-abilities/v1/abilities?category=axle-read-only-mode' );
 		expect( listed.status ).toBe( 200 );
-		expect( listed.body.map( ( ability ) => ability.name ).sort() ).toEqual( [ 'axle-read-only-mode/cancel-plan', 'axle-read-only-mode/check-freeze', 'axle-read-only-mode/extend', 'axle-read-only-mode/freeze', 'axle-read-only-mode/get-allow-list', 'axle-read-only-mode/get-blocked', 'axle-read-only-mode/get-status', 'axle-read-only-mode/list-plans', 'axle-read-only-mode/plan-freeze', 'axle-read-only-mode/retest', 'axle-read-only-mode/unfreeze' ] );
+		// Only abilities that read, and none with people's names. Freezing, unfreezing, extending, planning,
+		// the check before a freeze and the blocked list are for wp-admin and WP-CLI.
+		expect( listed.body.map( ( ability ) => ability.name ).sort() ).toEqual( [ 'axle-read-only-mode/get-allow-list', 'axle-read-only-mode/get-status', 'axle-read-only-mode/list-plans' ] );
+		expect( JSON.parse( wpEval( `echo wp_json_encode( array_values( array_filter( array_map( function ( $ability ) { return empty( $ability->get_meta()['annotations']['readonly'] ) ? $ability->get_name() : ''; }, wp_get_abilities() ), function ( $name ) { return 0 === strpos( $name, 'axle-read-only-mode/' ); } ) ) );` ) ) ).toEqual( [] );
 		// MCP clients only list abilities marked public.
 		expect( JSON.parse( wpEval( `echo wp_json_encode( array_values( array_filter( array_map( function ( $ability ) { $meta = $ability->get_meta(); return ( ! empty( $meta['public'] ) && ! empty( $meta['mcp']['public'] ) ) ? '' : $ability->get_name(); }, wp_get_abilities() ), function ( $name ) { return 0 === strpos( $name, 'axle-read-only-mode/' ); } ) ) );` ) ) ).toEqual( [] );
 
 		expect( ( await run( 'get-status', 'GET' ) ).body ).toMatchObject( { frozen: false } );
+		for ( const name of [ 'freeze', 'unfreeze', 'extend', 'retest', 'plan-freeze', 'cancel-plan' ] ) {
+			expect( ( await run( name, 'POST', {} ) ).status ).toBe( 404 );
+		}
+		for ( const name of [ 'check-freeze', 'get-blocked' ] ) {
+			expect( ( await run( name, 'GET' ) ).status ).toBe( 404 );
+		}
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'Not frozen.' );
 
-		const frozen = await run( 'freeze', 'POST', { minutes: 30, reason: 'Agent deploy' } );
+		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--reason=Agent deploy' );
+		const frozen = await run( 'get-status', 'GET' );
 		expect( frozen.status ).toBe( 200 );
 		expect( frozen.body ).toMatchObject( { frozen: true, reason: 'Agent deploy', visitors_paused: true } );
 		expect( frozen.body.seconds_left ).toBeGreaterThan( 1700 );
-
-		const extended = await run( 'extend', 'POST', { minutes: 15 } );
-		expect( extended.body.seconds_left ).toBeGreaterThan( 2600 );
 
 		// Another plugin's abilities over WP-CLI, the way the MCP adapter runs them: reading works, writing does not.
 		// The fixture registers them on the Abilities API hooks, because an active MCP adapter builds the
@@ -190,14 +202,10 @@ test.describe( 'Axle Read-Only Mode', () => {
 		expect( other.write_message ).not.toBe( '' );
 		expect( other.dispatched_write ).toEqual( { error: other.write_message } );
 
-		const blocked = await run( 'get-blocked', 'GET', { limit: 5 } );
-		expect( blocked.body.map( ( entry ) => entry.where ) ).toContain( 'ability e2e/write' );
+		expect( JSON.parse( wp( 'axle-read-only-mode', 'log', '--format=json' ) ).map( ( entry ) => entry.where ) ).toContain( 'ability e2e/write' );
 
-		// Unfreezing gets through the freeze's own REST guard.
-		const unfrozen = await run( 'unfreeze', 'POST' );
-		expect( unfrozen.status ).toBe( 200 );
-		expect( unfrozen.body ).toMatchObject( { frozen: false } );
-		expect( JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_history" )[0] );' ) ) ).toMatchObject( { ended_by: 'ability', reason: 'Agent deploy' } );
+		wp( 'axle-read-only-mode', 'off' );
+		expect( ( await run( 'get-status', 'GET' ) ).body ).toMatchObject( { frozen: false } );
 	} );
 
 	test( 'editor housekeeping keeps working, profile changes stay blocked', async ( { page, rest } ) => {
@@ -265,19 +273,112 @@ test.describe( 'Axle Read-Only Mode', () => {
 		expect( await locked() ).toBe( false );
 	} );
 
+	test( 'the mini cart and product filters keep working for visitors, and are not logged', async ( { browser } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
+		const visitor = await browser.newContext( { storageState: { cookies: [], origins: [] } } );
+		const page = await visitor.newPage();
+
+		expect( ( await page.request.post( '/?wc-ajax=get_refreshed_fragments' ) ).status() ).toBe( 200 );
+		expect( ( await page.request.post( '/?wc-ajax=get_variation', { form: { product_id: '1' } } ) ).status() ).toBe( 200 );
+		expect( ( await page.request.post( '/index.php?rest_route=/facetwp/v1/refresh', { data: {} } ) ).status() ).not.toBe( 423 );
+
+		const checkout = await page.request.post( '/?wc-ajax=checkout', { form: { billing_email: 'sam@example.com' } } );
+		expect( ( await checkout.json() ).result ).toBe( 'failure' );
+		await visitor.close();
+
+		const log = JSON.parse( wp( 'axle-read-only-mode', 'log', '--format=json' ) );
+		expect( log.map( ( entry ) => entry.where ) ).toEqual( [ 'POST /' ] );
+	} );
+
+	test( 'running `on` twice changes nothing, and --replace carries the freeze on', async ( { rest } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--reason=First run' );
+		await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Blocked edit' } );
+		const start = Number( wpEval( 'echo get_option( "axle_read_only_mode_state" )["start"];' ) );
+
+		expect( () => wp( 'axle-read-only-mode', 'on', '--minutes=90', '--reason=Second run' ) ).toThrow( /already frozen/ );
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'Reason: First run' );
+
+		expect( wp( 'axle-read-only-mode', 'on', '--minutes=90', '--reason=Second run', '--replace' ) ).toContain( 'Reason: Second run' );
+		expect( Number( wpEval( 'echo get_option( "axle_read_only_mode_state" )["start"];' ) ) ).toBe( start );
+		expect( wp( 'axle-read-only-mode', 'log', '--format=count' ) ).toBe( '1' );
+
+		wp( 'axle-read-only-mode', 'off' );
+		const history = JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_history" ) );' ) );
+		expect( history ).toHaveLength( 1 );
+		expect( history[ 0 ] ).toMatchObject( { start, reason: 'Second run', blocked: 1 } );
+	} );
+
+	test( 'planning the next freeze keeps the list of what the last one blocked', async ( { page, rest } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
+		await rest( 'POST', `/wp/v2/posts/${ postId }`, { title: 'Redo me on the new server' } );
+		wp( 'axle-read-only-mode', 'off' );
+
+		await page.goto( PAGE );
+		await page.getByLabel( 'At', { exact: true } ).check();
+		await page.getByLabel( 'Start time' ).fill( wpEval( "echo wp_date( 'Y-m-d\\TH:i', time() + 2 * HOUR_IN_SECONDS );" ) );
+		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
+
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Freeze scheduled.' );
+		await expect( page.locator( '.axle-rom-blocked h2' ) ).toHaveText( 'Blocked during the last freeze (1)' );
+		await expect( page.locator( '.axle-rom-blocked' ) ).toContainText( `REST POST /wp/v2/posts/${ postId }` );
+		// One click in the admin bar cannot replace the scheduled freeze.
+		await expect( page.locator( '#wp-admin-bar-axle-read-only-mode-quick' ) ).toHaveCount( 0 );
+	} );
+
+	test( '"At" with no time freezes nothing and says why', async ( { page } ) => {
+		await page.goto( PAGE );
+		await expect( page.getByLabel( 'Start time' ) ).toBeDisabled();
+		await page.getByLabel( 'At', { exact: true } ).check();
+		await expect( page.getByLabel( 'Start time' ) ).toBeEnabled();
+		// Past the browser's own check, as a script or an old browser would send it.
+		await page.getByLabel( 'Start time' ).evaluate( ( field ) => ( field.required = false ) );
+		await page.getByRole( 'button', { name: 'Freeze the site' } ).click();
+
+		await expect( page.locator( '.notice-error' ) ).toContainText( 'Nothing was frozen. Choose a start time in the future' );
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toBe( 'Not frozen.' );
+	} );
+
+	test( '"Unfreeze now" in the admin bar keeps you on the page you were on', async ( { page } ) => {
+		wp( 'axle-read-only-mode', 'on', '--minutes=30' );
+		const permalink = wp( 'post', 'list', `--post__in=${ postId }`, '--field=url' );
+		await page.goto( permalink );
+
+		await page.locator( '#wp-admin-bar-axle-read-only-mode' ).hover();
+		await page.locator( '#wp-admin-bar-axle-read-only-mode-unfreeze a' ).click();
+
+		await expect( page ).toHaveURL( permalink );
+		expect( wp( 'axle-read-only-mode', 'status' ) ).toBe( 'Not frozen.' );
+	} );
+
+	test( 'a browser clock that runs fast does not reload the screen before the freeze ends', async ( { page } ) => {
+		wpEval( '$s = array( "active" => true, "start" => time() - 60, "end" => time() + 90 ); update_option( "axle_read_only_mode_state", $s );' );
+		// This browser's clock is two minutes ahead of the server.
+		await page.addInitScript( () => {
+			const now = Date.now.bind( Date );
+			Date.now = () => now() + 120000;
+		} );
+		let loads = 0;
+		page.on( 'load', () => loads++ );
+
+		await page.goto( PAGE );
+		await expect( page.locator( '.axle-rom-countdown' ) ).toHaveText( /^Ends in 1:[0-3]\d$/ );
+		await page.waitForTimeout( 3000 );
+		expect( loads ).toBe( 1 );
+	} );
+
 	test( 'scheduled freezes start later, expired freezes end on their own, WP-CLI works', async ( { page } ) => {
 		const later = Math.floor( Date.now() / 1000 ) + 3600;
 		wpEval( `AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer()->freeze( array( 'start' => ${ later }, 'minutes' => 30, 'reason' => 'Night deploy' ) );` );
 		await page.goto( PAGE );
-		await expect( page.locator( '.aro-status.is-scheduled .axle-card__title' ) ).toContainText( 'Freeze scheduled' );
+		await expect( page.locator( '.axle-rom-status.is-scheduled .axle-card__title' ) ).toContainText( 'Freeze scheduled' );
 		expect( wp( 'axle-read-only-mode', 'status' ) ).toContain( 'Scheduled to freeze at' );
 		await page.getByRole( 'button', { name: 'Cancel scheduled freeze' } ).click();
-		await expect( page.locator( '.aro-form' ) ).toBeVisible();
+		await expect( page.locator( '.axle-rom-form' ) ).toBeVisible();
 
 		wpEval( `AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer()->freeze( array( 'start' => time() - 7200, 'minutes' => 60, 'reason' => 'Old deploy' ) );` );
 		expect( wp( 'axle-read-only-mode', 'status' ) ).toBe( 'Not frozen.' );
 		await page.goto( PAGE );
-		await expect( page.locator( '.aro-history tbody tr' ).first() ).toContainText( 'Ended on time' );
+		await expect( page.locator( '.axle-rom-history tbody tr' ).first() ).toContainText( 'Ended on time' );
 
 		expect( wp( 'axle-read-only-mode', 'on', '--minutes=20', '--reason=CLI' ) ).toContain( 'Reason: CLI' );
 		expect( wp( 'axle-read-only-mode', 'extend', '10' ) ).toContain( 'frozen for maintenance until' );

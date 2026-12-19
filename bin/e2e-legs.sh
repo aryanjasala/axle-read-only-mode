@@ -2,10 +2,11 @@
 # Runs the end-to-end suite on every WordPress and PHP version CI runs it on, one
 # leg after the other, on this plugin's own Docker site (http://localhost:8911).
 #
-# Usage: bin/e2e-legs.sh [--leg <label>] [--keep] [-- <Playwright arguments>]
+# Usage: bin/e2e-legs.sh [--leg <label>] [--multisite] [--keep] [-- <Playwright arguments>]
 #   npm run test:e2e:legs
 #   npm run test:e2e:legs -- --leg latest
 #   npm run test:e2e:legs -- -- -g "abilities"
+#   npm run test:e2e:legs -- --multisite    the network tests, on http://localhost:8921
 #
 # Each leg starts from an empty site, so anything on the test site is lost.
 # The stack is stopped at the end; --keep leaves the last leg running.
@@ -20,20 +21,32 @@ LEGS=(
   "6.9|php8.3-apache|6.9.10|twentytwentyfive"
 )
 
-port="${WP_PORT:-8911}"
 only=""
 keep=0
+multisite=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--leg) only="${2:-}"; shift 2 ;;
+		--multisite) multisite=1; shift ;;
 		--keep) keep=1; shift ;;
 		--) shift; break ;;
-		-h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+		-h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
 		*) echo "Unknown option: $1 (Playwright arguments go after --)" >&2; exit 2 ;;
 	esac
 done
 
-compose() { docker compose -f tests/e2e/env/docker-compose.yml "$@"; }
+if [ "$multisite" -eq 1 ]; then
+	# The network has its own stack and port, apart from the single site.
+	port="${WP_PORT:-8921}"
+	stack="tests/e2e-multisite/docker-compose.yml"
+	suite="test:e2e:multisite"
+else
+	port="${WP_PORT:-8911}"
+	stack="tests/e2e/env/docker-compose.yml"
+	suite="test:e2e"
+fi
+
+compose() { docker compose -f "$stack" "$@"; }
 wpcli() { compose exec -T cli wp "$@"; }
 
 summary=()
@@ -70,7 +83,7 @@ for leg in "${LEGS[@]}"; do
 	versions="WordPress $(wpcli core version), PHP $(compose exec -T wp php -r 'echo PHP_VERSION;')"
 	echo "    $versions, theme $theme"
 
-	if WP_THEME="$theme" WP_LEG="$label" npm run --silent test:e2e -- "$@"; then
+	if WP_THEME="$theme" WP_LEG="$label" npm run --silent "$suite" -- "$@"; then
 		summary+=("pass|$label|$versions")
 	else
 		summary+=("FAIL|$label|$versions")
@@ -89,7 +102,7 @@ if [ "$keep" -eq 0 ]; then
 fi
 
 echo
-echo "End-to-end legs:"
+echo "End-to-end legs$([ "$multisite" -eq 1 ] && echo " (multisite)"):"
 for line in "${summary[@]}"; do
 	IFS='|' read -r result label versions <<< "$line"
 	printf '  %-5s %-14s %s\n' "$result" "$label" "$versions"

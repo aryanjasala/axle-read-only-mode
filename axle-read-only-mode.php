@@ -1,13 +1,13 @@
 <?php
 /**
  * Plugin Name:       Axle Read-Only Mode
- * Plugin URI:        https://wordpress.org/plugins/axle-read-only-mode/
+ * Plugin URI:        https://axlewp.com/plugins/axle-read-only-mode/
  * Description:       Puts the site in read-only mode during a migration or deploy, so nothing written in the meantime gets lost. Visitors still see the site; edits, uploads, comments, forms and scheduled tasks wait until you unfreeze.
- * Version:           3.1.0
+ * Version:           3.3.0
  * Requires at least: 6.6
  * Requires PHP:      7.4
  * Author:            Aryan Jasala
- * Author URI:        https://profiles.wordpress.org/aryanjasala/
+ * Author URI:        https://axlewp.com/about/
  * License:           GPL-2.0-or-later
  * License URI:       https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:       axle-read-only-mode
@@ -19,7 +19,7 @@ namespace AryanX\Axle\ReadOnlyMode;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION     = '3.1.0';
+const VERSION     = '3.3.0';
 const PLUGIN_FILE = __FILE__;
 
 // PSR-4: AryanX\Axle\ReadOnlyMode\Foo\Bar lives in src/Foo/Bar.php.
@@ -38,3 +38,14 @@ spl_autoload_register(
 );
 
 add_action( 'plugins_loaded', array( Plugin::class, 'boot' ) );
+
+// Orders are read through the WooCommerce order API, so the order tables (HPOS) work.
+add_action(
+	'before_woocommerce_init',
+	static function () {
+		$features = 'Automattic\\WooCommerce\\Utilities\\FeaturesUtil';
+		if ( class_exists( $features ) ) {
+			call_user_func( array( $features, 'declare_compatibility' ), 'custom_order_tables', __FILE__, true );
+		}
+	}
+);

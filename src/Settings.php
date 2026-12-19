@@ -29,6 +29,7 @@ final class Settings {
 			'recipients' => array(),
 			'events'     => array( 'started', 'ended', 'expired' ),
 		),
+		'hold'   => false,
 	);
 
 	/**
@@ -59,7 +60,7 @@ final class Settings {
 	/**
 	 * Saved settings merged with defaults.
 	 *
-	 * @return array{allow: array{rest: string[], paths: string[], ajax: string[], users: int[]}, notify: array{enabled: bool, recipients: string[], events: string[]}}
+	 * @return array{allow: array{rest: string[], paths: string[], ajax: string[], users: int[]}, notify: array{enabled: bool, recipients: string[], events: string[]}, hold: bool}
 	 */
 	public function all(): array {
 		$saved  = $this->store->get( array() );
@@ -68,6 +69,7 @@ final class Settings {
 		$notify = isset( $saved['notify'] ) && is_array( $saved['notify'] ) ? $saved['notify'] : array();
 
 		$merged = array(
+			'hold'   => ! empty( $saved['hold'] ),
 			'allow'  => array(),
 			'notify' => array(
 				'enabled'    => ! empty( $notify['enabled'] ),
@@ -94,6 +96,34 @@ final class Settings {
 	 */
 	public function allow( string $type ): array {
 		return $this->all()['allow'][ $type ] ?? array();
+	}
+
+	/**
+	 * Whether comments sent during a freeze are kept and posted when it ends.
+	 *
+	 * @return bool
+	 */
+	public function hold(): bool {
+		return $this->all()['hold'];
+	}
+
+	/**
+	 * Turns keeping comments during a freeze on or off.
+	 *
+	 * @param bool $hold Whether to keep them.
+	 */
+	public function save_hold( bool $hold ): void {
+		$all         = $this->all();
+		$all['hold'] = $hold;
+		$this->store->set( $all );
+
+		/**
+		 * Fires after "keep comments sent during a freeze" is turned on or off.
+		 *
+		 * @param bool $hold    Whether they are kept.
+		 * @param bool $network Whether these are the network's settings.
+		 */
+		do_action( 'axle_read_only_mode_hold_setting_saved', $hold, $this->is_network() );
 	}
 
 	/**

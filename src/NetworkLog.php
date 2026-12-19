@@ -24,12 +24,21 @@ final class NetworkLog implements LogCounter {
 	private State $state;
 
 	/**
+	 * Each site's counts.
+	 *
+	 * @var Tally
+	 */
+	private Tally $tally;
+
+	/**
 	 * Sets up the view.
 	 *
-	 * @param State $state The network's freeze.
+	 * @param State      $state The network's freeze.
+	 * @param Tally|null $tally Each site's counts.
 	 */
-	public function __construct( State $state ) {
+	public function __construct( State $state, ?Tally $tally = null ) {
 		$this->state = $state;
+		$this->tally = $tally ?? new Tally();
 	}
 
 	/**
@@ -99,18 +108,21 @@ final class NetworkLog implements LogCounter {
 				continue;
 			}
 
+			$listed = count(
+				array_filter(
+					$log,
+					static function ( array $entry ): bool {
+						return empty( $entry['allowed'] );
+					}
+				)
+			);
+
 			$rows[] = array(
 				'site_id' => $site_id,
 				'name'    => (string) get_blog_option( $site_id, 'blogname', '' ),
 				'url'     => (string) get_home_url( $site_id, '/' ),
-				'blocked' => count(
-					array_filter(
-						$log,
-						static function ( array $entry ): bool {
-							return empty( $entry['allowed'] );
-						}
-					)
-				),
+				// The log lists a few visitors per freeze. The count has every one.
+				'blocked' => max( $listed, (int) $this->tally->get( 'blocked', $since, $site_id ) ),
 				'entries' => $log,
 			);
 		}

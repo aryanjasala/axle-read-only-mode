@@ -2,9 +2,9 @@
 Contributors: aryanjasala
 Tags: maintenance, migration, read only, deploy, freeze
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.1.0
+Stable tag: 3.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -37,17 +37,17 @@ The freeze screen has a "Before you freeze" card that shows what a freeze would 
 * **WooCommerce orders waiting for payment**, created recently. Only when WooCommerce is active.
 * **Scheduled tasks** due inside the freeze that would be held.
 
-It informs and never blocks. If anyone else is editing, the freeze button asks first and says how many people. The admin bar freeze stays one click, and the notice afterwards says how many people were editing. Other plugins can add their own items with the `axle_read_only_mode_checks` filter. `wp axle-read-only-mode check` and the `check-freeze` ability give the same answer to scripts and AI agents.
+It informs and never blocks. If anyone else is editing, the freeze button asks first and says how many people. The admin bar freeze stays one click, and the notice afterwards says how many people were editing. Other plugins can add their own items with the `axle_read_only_mode_checks` filter. `wp axle-read-only-mode check` gives the same answer to scripts.
 
 = Plan a freeze, with a heads-up =
 
 Plan a freeze for later on **Tools > Read-Only Mode > Planned**: a start time, a length, a scope and a reason. Repeat it every week on the days you choose, for a regular deploy window. It starts by itself on the first request after its time, even when WP-Cron is late, and the check before freezing runs again at the start, with its findings in the start email.
 
-From 15 minutes before (you can change it per plan), everyone who is writing sees a countdown: a notice in wp-admin and in the block editor, "The site goes read-only in 12 minutes. Save your work." It updates through the WordPress heartbeat, so a plan you cancel or move changes it within a minute, and screen readers hear it once. You can also email the people who have a post open when the heads-up starts. WP-CLI has `plan`, `plans` and `cancel`, and there are abilities for each. On multisite, Network Admin has its own list of planned freezes.
+From 15 minutes before (you can change it per plan), everyone who is writing sees a countdown in the wp-admin toolbar and a notice in the block editor: "The site goes read-only in 12 minutes. Save your work." It updates through the WordPress heartbeat, so a plan you cancel or move changes it within a minute, and screen readers hear it once. You can also email the people who have a post open when the heads-up starts. WP-CLI has `plan`, `plans` and `cancel`, and the `list-plans` ability lists them for AI agents. On multisite, Network Admin has its own list of planned freezes.
 
 = Nothing typed during a freeze is lost =
 
-If a freeze starts while you are writing in the block editor, your changes stay in the editor and a copy waits in your browser. One notice says when the freeze ends. When it ends, your changes are saved for you, unless the post changed on the server meanwhile. Then you see both versions and choose which one to keep. Nothing is overwritten without a choice. In the classic editor, Update does nothing during a freeze and the form keeps what you typed.
+If a freeze starts while you are writing in the block editor, your changes stay in the editor and a copy waits in your browser. One notice says when the freeze ends. When it ends, your changes are saved for you, unless the post changed on the server meanwhile. Then you see both versions and choose which one to keep. Nothing is overwritten without a choice. If you closed the tab, the copy is offered when you open the post again, and goes in only when you say so. Copies belong to one site and one person, and are dropped after 7 days. In the classic editor, Update does nothing during a freeze and the form keeps what you typed.
 
 = Freeze until the smoke test passes =
 
@@ -67,20 +67,34 @@ A freeze has a scope:
 * **Content only**: posts, pages, media, comments, terms, menus, orders and form entries cannot be saved. Settings, plugins, themes and updates keep working, so a deploy can go on during a content migration or a launch-day content lock.
 * **Settings and code only**: options, plugins, themes, updates and user accounts cannot be changed. Editors, commenters and customers keep working, so a code deploy or a content migration cannot drift from its configuration.
 
-The admin screens, REST API, XML-RPC, block editor, abilities, visitor submissions, scheduled tasks and the allow-list all follow the scope. The scope shows in the status badge, the notice on every screen, the admin bar, the blocked list, the history, the emails and WP-CLI (`--scope=content` or `--scope=code`). Anything the plugin cannot recognise as settings or code counts as content, and the `axle_read_only_mode_request_area` filter fixes a screen it sorts wrongly.
+The admin screens, REST API, XML-RPC, block editor, abilities, visitor submissions, scheduled tasks and the allow-list all follow the scope. The scope shows in the status badge, the admin bar, the blocked list, the history, the emails and WP-CLI (`--scope=content` or `--scope=code`). Anything the plugin cannot recognise as settings or code counts as content, and the `axle_read_only_mode_request_area` filter fixes a screen it sorts wrongly.
 
 = See what was blocked =
 
-Every blocked attempt is listed: who tried, when, and what (a post save, an upload, a REST request, a contact form). After the move you know exactly which edits to redo on the new server. The last ten freezes are kept too, with how many attempts each one blocked.
+Every blocked attempt is listed: who tried, when, and what (a post save, an upload, a REST request, a contact form). After the move you know exactly which edits to redo on the new server. The last ten freezes are kept too, with how many attempts each one blocked. The count includes every attempt, also when a busy store refuses hundreds of checkouts and the list keeps only the first few visitors. Planning the next freeze keeps the list until that freeze starts, and requests that only read, such as the WooCommerce mini cart or a product filter, never fill it.
+
+= Comments sent during a freeze are kept =
+
+Turn on "Save comments from visitors" in the Settings tab and a comment sent during a freeze is saved instead of refused. The visitor is told it is saved. A few seconds after the freeze ends it is posted as a normal comment, under your moderation and spam rules. A list on the screen shows what is waiting, with Post them now and Discard all, and `wp axle-read-only-mode held` does the same. Off by default. The name, email address and text are kept only until the comment is posted, discarded or 30 days pass, and the WordPress privacy tools export and erase them by email address.
+
+= Blocked people hear when it ends =
+
+A signed-in person whose save is refused sees an "Email me when the freeze ends" link on the refusal page. One click, and they get one email when the site is open again. Their user ID is kept until then, and nothing is sent to anyone who did not ask.
 
 = Freeze safely =
 
 * Pick an end time and the freeze ends by itself. A deploy script that fails halfway cannot leave the site frozen for days.
-* Running late? Add 30 minutes or an hour from the freeze screen or the admin bar. A live countdown shows the time left.
+* Add 30 minutes or an hour from the freeze screen or the admin bar when a deploy runs late. A live countdown shows the time left.
 * Plan a freeze for later, once or every week, with a countdown for everyone who is writing.
 * Tick "Let me keep editing" to exempt yourself.
 * Write your own message for visitors, for example "We are moving servers. Back by 3 pm."
-* Freeze for an hour straight from the admin bar (under the site name), and unfreeze from the admin bar or the notice on every screen.
+* Freeze for an hour straight from the admin bar (under the site name), and unfreeze from the admin bar or the freeze screen.
+
+= Let shoppers who are already paying finish =
+
+A freeze that starts at 02:00 while three customers are on their bank's 3-D Secure page would leave those orders at Pending payment all night. For the first 10 minutes of a freeze, a payment that began before it can finish: the shopper coming back from the payment page, and the payment provider's webhook. New checkouts still wait.
+
+It knows WooCommerce's order-pay and order-received pages and any provider callback that carries the order key, and the webhooks of Stripe, WooPayments, PayPal Payments and PayPal Standard. Only orders made before the freeze and still waiting for payment get through. The status card lists the orders that came through, paid or not yet, with a link to each, and the blocked list marks them "Allowed: already paying". The 10 minutes are a hard limit, changed with a filter (60 at most, 0 turns it off). It reads orders through the WooCommerce order API, so it works with HPOS.
 
 = Keep what must keep working =
 
@@ -95,7 +109,7 @@ Each entry is checked when you save it, and each one says what it matches. When 
 
 = Multisite =
 
-Freeze the whole network, or chosen sites, from **Network Admin > Settings > Read-Only Mode**. A network freeze applies on every site it covers and cannot be lifted from a site, which shows "frozen by the network" in its notice and admin bar. Each site admin can still freeze their own site from Tools. Each site logs what it blocked, and the network screen lists it per site and across the network. Network-activate the plugin so a network freeze reaches every site. WP-CLI takes `--network`, `--sites` and the global `--url`.
+Freeze the whole network, or chosen sites, from **Network Admin > Settings > Read-Only Mode**. A network freeze applies on every site it covers and cannot be lifted from a site, which shows "frozen by the network" in its admin bar. Each site admin can still freeze their own site from Tools. Each site logs what it blocked, and the network screen lists it per site and across the network. Network-activate the plugin so a network freeze reaches every site. WP-CLI takes `--network`, `--sites` and the global `--url`.
 
 = Email when a freeze starts or ends =
 
@@ -129,6 +143,8 @@ Or freeze from wp-config.php while files are being swapped:
 
 **Try it before you install.** [try.axlewp.com/axle-read-only-mode](https://try.axlewp.com/axle-read-only-mode) opens a private WordPress in your browser with this plugin and some demo content.
 
+**Every hook, WP-CLI command and constant** is in the [guide on axlewp.com](https://axlewp.com/docs/axle-read-only-mode/).
+
 
 == Frequently Asked Questions ==
 
@@ -146,7 +162,7 @@ Admin-ajax requests are blocked unless they are known to be read-only. Add the a
 
 = How do I let a payment webhook or one form through? =
 
-Add its REST route, its path or its query argument (such as `?wc-api=`) on the Settings tab. Payment providers such as Stripe and PayPal retry a webhook that gets a "back soon" answer, so orders paid during a freeze usually arrive once it ends. Let a webhook through only if its provider does not retry.
+Add its REST route, its path or its query argument (such as `?wc-api=`) on the Settings tab. Payment providers such as Stripe and PayPal retry a webhook that gets a "back soon" answer, so orders paid during a freeze usually arrive once it ends. Let a webhook through only if its provider does not retry. Payments that were already under way when the freeze started can finish in its first 10 minutes without any of this.
 
 = Can someone keep working while the site is frozen? =
 
@@ -184,6 +200,14 @@ In the block editor they stay in the editor, and a copy waits in your browser. W
 
 It needs Axle Smoke Test, which runs the checks. Without it the option is greyed out and every other freeze works as before. The two plugins only talk through two WordPress hooks.
 
+= Can an AI agent freeze or unfreeze the site? =
+
+No. On WordPress 6.9 and later the plugin registers abilities that only read: the freeze status, the planned freezes and the allow-list. Freezing, unfreezing, extending and planning happen in wp-admin or with WP-CLI. During a freeze, abilities from other plugins that write are refused.
+
+= Does it keep what visitors send during a freeze? =
+
+Only comments, and only when you turn on "Save comments from visitors" in Settings. They are posted when the freeze ends. Other forms are still refused with your message, and a form plugin can keep its own with `axle_read_only_mode_replay_held`. Forms and checkouts cannot be replayed safely by this plugin, so they are listed in the blocked list instead.
+
 = Does it send email? =
 
 Only if you turn it on, under Tools > Read-Only Mode > Settings. It uses `wp_mail()` and sends at most one email per event per minute. A planned freeze can also email the people who have a post open when its heads-up starts, if you tick that on the plan.
@@ -199,6 +223,23 @@ Only if you turn it on, under Tools > Read-Only Mode > Settings. It uses `wp_mai
 7. The check before you freeze, listing who has a post open and what is due.
 
 == Changelog ==
+
+= 3.3.0 =
+* Fix: hold scheduled tasks from the list a freeze is given, and put none back
+* New: let shoppers who are already paying finish when a freeze starts
+* Fix: count every blocked attempt and make planned freezes do what they say
+
+= 3.2.1 =
+* Fix: open the phone toolbar's Axle menus from the bar's edge
+* Fix: match WordPress core layout on every screen size
+* Fix: allow searching and filtering admin lists during a freeze
+
+= 3.2.0 =
+* Fix: meet WordPress.org guidelines
+* Fix: wait for the smoke test's final report before ending a freeze
+* New: end a freeze when the smoke test passes
+* Fix: write relative times in lower case so they read well mid-sentence
+* New: plan freezes with a countdown, keep edits made during a freeze
 
 = 3.1.0 =
 * New: check what a freeze would interrupt, and freeze part of the site

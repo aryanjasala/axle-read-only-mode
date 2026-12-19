@@ -54,6 +54,15 @@ final class Freezer {
 	/**
 	 * Starts (or schedules) a freeze.
 	 *
+	 * A freeze that starts now empties the list of what was blocked. One set
+	 * for later, or started by a plan, empties it when it is announced at its
+	 * start, so planning the next freeze keeps the last one's list.
+	 *
+	 * When this site's freeze is already running, the new one carries it on:
+	 * the site never unfroze, so it keeps the start time, the list of what was
+	 * blocked and its count, and takes the new end, reason and choices from
+	 * now on. Recent freezes then shows one freeze from the first start.
+	 *
 	 * @param array $args {
 	 *     Freeze settings.
 	 *
@@ -68,34 +77,58 @@ final class Freezer {
 	 *     @type bool   $until_green     End when the smoke test passes instead of at a time. Needs Axle Smoke Test; `minutes` is ignored. Not for network freezes.
 	 *     @type string $scope           For a network freeze: all, or sites for the ones in $sites.
 	 *     @type int[]  $sites           For a network freeze with scope sites: the sites it covers.
+	 *     @type bool   $scheduled       Whether it was planned ahead, so it starts like a scheduled freeze: announced, checked and emailed as one. Set by plans.
+	 *     @type int    $by              Who started it. Default the current user.
 	 * }
 	 */
 	public function freeze( array $args ): void {
-		$start   = ! empty( $args['start'] ) ? (int) $args['start'] : time();
-		$green   = ! empty( $args['until_green'] ) && ! $this->state->is_network() && Green::available();
-		$minutes = $green ? 0 : ( isset( $args['minutes'] ) ? max( 0, (int) $args['minutes'] ) : self::default_duration() );
+		$now       = time();
+		$start     = ! empty( $args['start'] ) ? (int) $args['start'] : $now;
+		$scheduled = $start > $now || ! empty( $args['scheduled'] );
+		$green     = ! empty( $args['until_green'] ) && ! $this->state->is_network() && Green::available();
+		$minutes   = $green ? 0 : ( isset( $args['minutes'] ) ? max( 0, (int) $args['minutes'] ) : self::default_duration() );
+		$carry_on  = ! $scheduled && $this->state->is_running();
 
-		// The previous freeze's one-time expiry marker is no longer needed.
-		$this->forget_marker( self::expiry_key( (int) $this->state->own_value( 'start' ), $this->state->is_network() ) );
-		$this->forget_marker( self::marker_key( 'started', (int) $this->state->own_value( 'start' ), $this->state->is_network() ) );
-		$this->forget_marker( self::marker_key( 'greentimeout', (int) $this->state->own_value( 'start' ), $this->state->is_network() ) );
-		$this->log->clear();
+		if ( $scheduled && $this->state->is_running() ) {
+			// The running freeze ends here, so it goes into the history before the next one is set.
+			$this->unfreeze( 'replaced' );
+		}
+
+		$previous = (int) $this->state->own_value( 'start' );
+
+		if ( $carry_on ) {
+			// Lengths count from now, not from the start of the freeze this carries on.
+			$from  = $now;
+			$start = $previous;
+			$by    = (int) $this->state->own_value( 'by' );
+		} else {
+			$from = $start;
+			$by   = isset( $args['by'] ) ? (int) $args['by'] : get_current_user_id();
+
+			// The previous freeze's one-time markers are no longer needed.
+			$this->forget_marker( self::expiry_key( $previous, $this->state->is_network() ) );
+			$this->forget_marker( self::marker_key( 'started', $previous, $this->state->is_network() ) );
+			$this->forget_marker( self::marker_key( 'greentimeout', $previous, $this->state->is_network() ) );
+			if ( ! $scheduled ) {
+				$this->log->clear();
+			}
+		}
 
 		$changes = array(
 			'active'          => true,
 			'start'           => $start,
-			'end'             => $minutes ? $start + $minutes * MINUTE_IN_SECONDS : 0,
+			'end'             => $minutes ? $from + $minutes * MINUTE_IN_SECONDS : 0,
 			'reason'          => sanitize_text_field( (string) ( $args['reason'] ?? '' ) ),
 			'visitor_message' => sanitize_text_field( (string) ( $args['visitor_message'] ?? '' ) ),
 			'visitors'        => ! isset( $args['visitors'] ) || (bool) $args['visitors'],
 			'cron'            => ! isset( $args['cron'] ) || (bool) $args['cron'],
 			'exempt'          => array_map( 'intval', (array) ( $args['exempt'] ?? array() ) ),
-			'by'              => get_current_user_id(),
+			'by'              => max( 0, $by ),
 			'area'            => isset( $args['area'] ) ? Scopes::normalize( (string) $args['area'] ) : Scopes::default_scope(),
-			// A freeze set for later announces itself once it starts.
-			'announce'        => $start > time(),
+			// A freeze set for later, or started by a plan, is announced once it starts.
+			'announce'        => $scheduled,
 			'until_green'     => $green,
-			'green_deadline'  => $green ? $start + Green::max_minutes() * MINUTE_IN_SECONDS : 0,
+			'green_deadline'  => $green ? $from + Green::max_minutes() * MINUTE_IN_SECONDS : 0,
 			'green_requested' => 0,
 			'green_run'       => array(),
 		);
@@ -106,22 +139,34 @@ final class Freezer {
 			$changes['sites'] = 'sites' === $changes['scope'] ? $sites : array();
 		}
 
+		$waited = ! empty( $this->state->own_value( 'until_green' ) );
 		$this->state->update( $changes );
+
+		if ( $carry_on && $waited && ! $green ) {
+			// The freeze it carries on waited for the smoke test. This one ends at a time.
+			Green::schedule_deadline( 0 );
+		}
 
 		if ( $this->state->is_network() ) {
 			/**
-			 * Fires when a network freeze starts, or is scheduled to start.
+			 * Fires when a network freeze starts, is scheduled to start, or replaces the running one.
 			 *
-			 * @param array $state The network freeze: start, end, reason, visitors, cron, exempt, by, area (all, content or code), scope (which sites) and sites.
+			 * A freeze with `announce` set starts later, or was started by a plan:
+			 * `axle_read_only_mode_network_scheduled_started` fires when it begins.
+			 *
+			 * @param array $state The network freeze: start, end, reason, visitors, cron, exempt, by, area (all, content or code), scope (which sites), sites and announce.
 			 */
 			do_action( 'axle_read_only_mode_network_started', $this->state->own() );
 			return;
 		}
 
 		/**
-		 * Fires when a freeze starts, or is scheduled to start.
+		 * Fires when a freeze starts, is scheduled to start, or replaces the running one.
 		 *
-		 * @param array $state The freeze: start, end, reason, visitors, cron, exempt, by and area (all, content or code).
+		 * A freeze with `announce` set starts later, or was started by a plan:
+		 * `axle_read_only_mode_scheduled_started` fires when it begins.
+		 *
+		 * @param array $state The freeze: start, end, reason, visitors, cron, exempt, by, area (all, content or code) and announce.
 		 */
 		do_action( 'axle_read_only_mode_started', $this->state->own() );
 	}
@@ -235,7 +280,7 @@ final class Freezer {
 	/**
 	 * Ends the freeze (or cancels a scheduled one) and records it.
 	 *
-	 * @param string $ended_by user, cli, ability, expired, green (the smoke test passed) or green_timeout (the hard limit came first).
+	 * @param string $ended_by user, cli, ability, expired, green (the smoke test passed), green_timeout (the hard limit came first) or replaced (a freeze set for later took its place).
 	 */
 	public function unfreeze( string $ended_by = 'user' ): void {
 		$state = $this->state->own();
@@ -339,10 +384,12 @@ final class Freezer {
 	}
 
 	/**
-	 * Announces a freeze that was set for later, once its start time has come.
+	 * Announces a freeze that was set for later, or started by a plan, once its start time has come.
 	 *
-	 * Runs on every request. A freeze that starts right away is announced by
-	 * `started` when it is made, so only scheduled freezes come through here.
+	 * Runs on every request. It empties the list of what the last freeze
+	 * blocked, runs the check before freezing again for the start email, and
+	 * fires `scheduled_started`. A freeze started now by hand is announced by
+	 * `started` when it is made, so it does not come through here.
 	 */
 	public function announce_scheduled_start(): void {
 		$own = $this->state->own();
@@ -356,10 +403,11 @@ final class Freezer {
 		}
 
 		$this->state->update( array( 'announce' => false ) );
+		$this->log->clear();
 
 		if ( $this->state->is_network() ) {
 			/**
-			 * Fires when a network freeze that was scheduled starts.
+			 * Fires when a network freeze that was scheduled or planned starts.
 			 *
 			 * @param array $state The network freeze.
 			 */
@@ -368,8 +416,11 @@ final class Freezer {
 			return;
 		}
 
+		// The check before freezing runs again now. Its findings go in the start email.
+		Planner::record_findings( $this->state->own() );
+
 		/**
-		 * Fires when a freeze that was scheduled starts.
+		 * Fires when a freeze that was scheduled, or started by a plan, starts.
 		 *
 		 * Runs on the first request after the start time, so a quiet site can be late.
 		 *
