@@ -113,6 +113,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_hold_setting_saved` | action | `( bool $hold, bool $network )`. After that setting is saved |
 | `axle_read_only_mode_held_message` | filter | `( string $message )`. What a visitor reads when their comment was kept |
 | `axle_read_only_mode_held_limit` | filter | `( int $limit )`. How many comments are kept at most. Default 200 |
+| `axle_read_only_mode_held_per_ip_limit` | filter | `( int $per_ip )`. How many comments one address may keep during a freeze, so one bot cannot fill the list. Signed-in people are not counted. Default 20, at least 1 |
 | `axle_read_only_mode_held_retention_days` | filter | `( int $days )`. How long an unposted comment is kept. Default 30, at least 1 |
 | `axle_read_only_mode_held_lock_tries` | filter | `( int $tries )`. How many 50 ms waits a request makes for the held list's lock before it gives up and shows the plain freeze message. Default 40, at least 1 |
 | `axle_read_only_mode_held_sweep_interval` | filter | `( int $seconds )`. Time between sweeps that delete expired held comments and post the rest when the site is open. Default 86400, at least 60 |
