@@ -1148,7 +1148,15 @@ final class ToolsPage implements Service {
 					<?php if ( ! $this->state->is_frozen() ) : ?>
 						<?php $this->render_button( 'replay_held', __( 'Post them now', 'axle-read-only-mode' ), 'primary' ); ?>
 					<?php endif; ?>
-					<?php $this->render_button( 'discard_held', __( 'Discard all', 'axle-read-only-mode' ), 'secondary' ); ?>
+					<details class="axle-rom-cancel">
+						<summary class="button"><?php esc_html_e( 'Discard all', 'axle-read-only-mode' ); ?></summary>
+						<div class="axle-confirm axle-confirm--danger" role="group" aria-labelledby="axle-rom-discard-held">
+							<p id="axle-rom-discard-held"><?php esc_html_e( 'This deletes every held comment. Visitors were told theirs was saved, and it cannot be brought back.', 'axle-read-only-mode' ); ?></p>
+							<div class="axle-actions">
+								<?php $this->render_button( 'discard_held', __( 'Yes, discard all held comments', 'axle-read-only-mode' ), 'secondary' ); ?>
+							</div>
+						</div>
+					</details>
 				</div>
 			<?php endif; ?>
 		</section>
@@ -1306,6 +1314,18 @@ final class ToolsPage implements Service {
 			printf( '<div class="notice notice-warning is-dismissible"><p>%1$s <a href="%2$s">%3$s</a></p></div>', esc_html( $messages['frozen'] . ' ' . Checks::editing_sentence( $editing ) ), esc_url( self::action_url( 'unfreeze' ) ), esc_html__( 'Undo', 'axle-read-only-mode' ) );
 		} elseif ( 'frozen' === $done ) {
 			printf( '<div class="notice notice-success is-dismissible"><p>%1$s <a href="%2$s">%3$s</a></p></div>', esc_html( $messages['frozen'] ), esc_url( self::action_url( 'unfreeze' ) ), esc_html__( 'Undo', 'axle-read-only-mode' ) );
+		} elseif ( 'replayed_some' === $done ) {
+			printf(
+				'<div class="notice notice-warning is-dismissible"><p>%s</p></div>',
+				esc_html(
+					sprintf(
+						/* translators: 1: number of comments posted, 2: number still held. */
+						__( '%1$d held comments were posted, %2$d are still held. Press Post them now again to post more.', 'axle-read-only-mode' ),
+						Request::int( 'axle_rom_posted' ),
+						Request::int( 'axle_rom_left' )
+					)
+				)
+			);
 		} elseif ( isset( $messages[ $done ] ) ) {
 			printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html( $messages[ $done ] ) );
 		} elseif ( 'saved_with_errors' === $done ) {
@@ -1358,6 +1378,8 @@ final class ToolsPage implements Service {
 		$tab     = '';
 		$error   = '';
 		$editing = 0;
+		$posted  = 0;
+		$left    = 0;
 
 		switch ( $task ) {
 			case 'save_settings':
@@ -1378,8 +1400,10 @@ final class ToolsPage implements Service {
 
 			case 'replay_held':
 				if ( $this->held && ! $this->state->is_frozen() ) {
-					$result = $this->held->replay();
-					$done   = $result['posted'] ? 'replayed' : 'nothing_replayed';
+					$result = self::replay_held_batches( $this->held );
+					$done   = $result['posted'] ? ( $result['left'] ? 'replayed_some' : 'replayed' ) : 'nothing_replayed';
+					$posted = $result['posted'];
+					$left   = $result['left'];
 				}
 				break;
 
@@ -1473,12 +1497,44 @@ final class ToolsPage implements Service {
 						'axle_rom_done'    => $done,
 						'axle_rom_error'   => $error,
 						'axle_rom_editing' => $editing,
+						'axle_rom_posted'  => $posted,
+						'axle_rom_left'    => $left,
 					)
 				),
 				self::page_url( $tab )
 			)
 		);
 		exit;
+	}
+
+	/**
+	 * Posts held comments batch after batch until none are left or the time is up.
+	 *
+	 * @param Held $held The held comments.
+	 * @return array{posted:int,left:int}
+	 */
+	public static function replay_held_batches( Held $held ): array {
+		/**
+		 * Filters how many seconds "Post them now" keeps posting batches before it stops and says how many are left.
+		 *
+		 * @param int $seconds Default 20. At least 1.
+		 */
+		$budget = max( 1, (int) apply_filters( 'axle_read_only_mode_replay_now_seconds', 20 ) );
+		$end    = microtime( true ) + $budget;
+		$posted = 0;
+		$left   = 0;
+
+		do {
+			$result  = $held->replay();
+			$posted += (int) $result['posted'];
+			$left    = (int) $result['left'];
+			$moved   = $result['posted'] || $result['dropped'];
+		} while ( $left > 0 && $moved && microtime( true ) < $end );
+
+		return array(
+			'posted' => $posted,
+			'left'   => $left,
+		);
 	}
 
 	/**
