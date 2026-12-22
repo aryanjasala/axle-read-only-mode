@@ -101,6 +101,16 @@ final class Blocker {
 	}
 
 	/**
+	 * Keeps the form entry a refused REST request carries, when forms are kept during a freeze.
+	 *
+	 * @param \WP_REST_Request $request The refused request.
+	 * @return array|null What the form's own script is told, or null to refuse as usual.
+	 */
+	public function kept_rest_form( $request ): ?array {
+		return $this->held ? $this->held->capture_rest( $request ) : null;
+	}
+
+	/**
 	 * Saved freeze.
 	 *
 	 * @return State

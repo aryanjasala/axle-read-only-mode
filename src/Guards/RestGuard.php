@@ -114,6 +114,12 @@ final class RestGuard implements Service {
 
 		$this->blocker->record( 'REST ' . $request->get_method() . ' ' . $request->get_route(), 'rest', $area );
 
+		// A form entry is kept and sent when the freeze ends, so the visitor's form is told it went.
+		$kept = $this->blocker->kept_rest_form( $request );
+		if ( null !== $kept ) {
+			return new \WP_REST_Response( $kept, 200 );
+		}
+
 		return new \WP_Error( 'axle_read_only_mode', is_user_logged_in() ? $state->message() : $state->visitor_message(), array( 'status' => 423 ) );
 	}
 
