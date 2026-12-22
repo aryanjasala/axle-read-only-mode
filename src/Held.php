@@ -242,13 +242,23 @@ final class Held implements Service {
 		}
 
 		$user_id = get_current_user_id();
-		$entry   = array(
+		// A site that asks people to sign in refuses a comment from a guest, so it is not kept to be posted as one later.
+		if ( ! $user_id && get_option( 'comment_registration' ) ) {
+			return false;
+		}
+
+		$parent = absint( Request::posted( 'comment_parent' ) );
+		if ( ! self::parent_fits( $parent, $post_id ) || self::too_long( 'comment_content', $content ) ) {
+			return false;
+		}
+
+		$entry = array(
 			'type'    => 'comment',
 			'time'    => time(),
 			'post'    => $post_id,
 			'user'    => $user_id,
 			'content' => $content,
-			'parent'  => absint( Request::posted( 'comment_parent' ) ),
+			'parent'  => $parent,
 		);
 
 		/**
@@ -276,9 +286,51 @@ final class Held implements Service {
 			if ( get_option( 'require_name_email' ) && ( '' === $entry['author'] || ! is_email( $entry['email'] ) ) ) {
 				return false;
 			}
+
+			if ( self::too_long( 'comment_author', $entry['author'] ) || self::too_long( 'comment_author_email', $entry['email'] ) || self::too_long( 'comment_author_url', $entry['url'] ) ) {
+				return false;
+			}
 		}
 
 		return $this->hold( $entry );
+	}
+
+	/**
+	 * Whether a reply's parent is one core would accept: it exists, is approved and belongs to the same post.
+	 *
+	 * @param int $reply_to The parent comment, 0 for none.
+	 * @param int $post_id  The post being commented on.
+	 * @return bool
+	 */
+	private static function parent_fits( int $reply_to, int $post_id ): bool {
+		if ( $reply_to < 1 ) {
+			return true;
+		}
+
+		$comment = get_comment( $reply_to );
+
+		return is_object( $comment ) && '0' !== (string) $comment->comment_approved && (int) $comment->comment_post_ID === $post_id;
+	}
+
+	/**
+	 * Whether a value is longer than the column that would store it, which core refuses.
+	 *
+	 * @param string $field Comment field, such as comment_content.
+	 * @param string $value The value.
+	 * @return bool
+	 */
+	private static function too_long( string $field, string $value ): bool {
+		$limits = wp_get_comment_fields_max_lengths();
+
+		/**
+		 * Filters the longest value a held comment may carry for one field. A longer one is refused, as core refuses it.
+		 *
+		 * @param int    $max   Default: the length of the database column.
+		 * @param string $field comment_content, comment_author, comment_author_email or comment_author_url.
+		 */
+		$max = (int) apply_filters( 'axle_read_only_mode_held_max_length', (int) ( $limits[ $field ] ?? 0 ), $field );
+
+		return $max > 0 && strlen( $value ) > $max;
 	}
 
 	/**
@@ -651,6 +703,16 @@ final class Held implements Service {
 			return false;
 		}
 
+		// The site's rules may have changed while it was frozen.
+		if ( ! (int) ( $entry['user'] ?? 0 ) && get_option( 'comment_registration' ) ) {
+			return false;
+		}
+
+		$parent = (int) ( $entry['parent'] ?? 0 );
+		if ( ! self::parent_fits( $parent, $post_id ) ) {
+			return false;
+		}
+
 		$gmt  = gmdate( 'Y-m-d H:i:s', (int) $entry['time'] );
 		$data = array(
 			'comment_post_ID'      => $post_id,
@@ -658,7 +720,7 @@ final class Held implements Service {
 			'comment_author_email' => (string) ( $entry['email'] ?? '' ),
 			'comment_author_url'   => (string) ( $entry['url'] ?? '' ),
 			'comment_content'      => (string) ( $entry['content'] ?? '' ),
-			'comment_parent'       => (int) ( $entry['parent'] ?? 0 ),
+			'comment_parent'       => $parent,
 			'comment_type'         => 'comment',
 			'user_id'              => (int) ( $entry['user'] ?? 0 ),
 			// Empty, not the replayer's, when it was not kept: core would otherwise fill in the address that ran the cron.
