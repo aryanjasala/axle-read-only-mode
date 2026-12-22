@@ -123,6 +123,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
 | `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
+| `axle_read_only_mode_replay_now_seconds` | filter | `( int $seconds )`. How long Post them now keeps posting batches before it stops and says how many are left. Default 20, at least 1 |
 | `axle_read_only_mode_replay_held` | filter | `( bool\|WP_Error\|null $done, array $entry )`. Replay a held submission of another type (a form plugin keeps its own with `hold()`). Return `true` when posted, `false` to drop it, a `WP_Error` to try again later, `null` to leave it to the built-in comment replay |
 | `axle_read_only_mode_replayed` | action | `( array $result )`. After a run of held submissions: `posted`, `failed`, `dropped`, `left` |
 | `axle_read_only_mode_replayed_comment` | action | `( int $comment_id, array $entry )`. A held comment was posted |
@@ -305,7 +306,7 @@ A request gets through when all of these hold:
 | Stripe webhook (`?wc-api=wc_stripe`) | The payment intent in the event, matched to `_stripe_intent_id` |
 | WooPayments webhook (`/wc/v3/payments/webhook`) | The payment intent, matched to `_intent_id` |
 | WooPayments after the bank's check (admin-ajax `update_order_status`) | `order_id`, with `intent_id` matching the order's `_intent_id` |
-| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit |
+| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit, plus the PayPal order saved on that order |
 
 Returns from a payment page that use GET, such as Stripe's after 3-D Secure, never needed this: a freeze does not block GET requests. The provider's own handler still checks every request (signatures, nonces): the grace window only decides whether the freeze stands in its way.
 
