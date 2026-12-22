@@ -281,6 +281,48 @@ final class HeldTest extends TestCase {
 		$this->assertSame( 0, $held->count() );
 	}
 
+	public function test_a_comment_held_while_a_batch_replays_is_not_lost(): void {
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+		// Another visitor's comment arrives in the middle of the replay.
+		Functions\when( 'wp_new_comment' )->alias(
+			function () {
+				$this->options[ Held::OPTION ][] = array(
+					'id'      => 'late',
+					'type'    => 'comment',
+					'time'    => time(),
+					'post'    => 12,
+					'content' => 'Late',
+				);
+				return 99;
+			}
+		);
+
+		$result = $held->replay();
+
+		$this->assertSame( 1, $result['posted'] );
+		$this->assertSame( 1, $result['left'] );
+		$this->assertSame( 'late', $this->options[ Held::OPTION ][0]['id'] );
+	}
+
+	public function test_a_comment_is_refused_when_the_list_is_locked(): void {
+		$held                       = $this->held();
+		$this->options[ Held::LOCK ] = (string) time();
+		Filters\expectApplied( 'axle_read_only_mode_held_lock_tries' )->andReturn( 1 );
+
+		$this->assertFalse( $held->capture( 'POST', '/wp-comments-post.php' ) );
+		$this->assertSame( 0, $held->count() );
+	}
+
+	public function test_a_lock_left_by_a_dead_request_is_taken_over(): void {
+		$held                       = $this->held();
+		$this->options[ Held::LOCK ] = (string) ( time() - 60 );
+
+		$this->assertTrue( $held->capture( 'POST', '/wp-comments-post.php' ) );
+		$this->assertArrayNotHasKey( Held::LOCK, $this->options );
+	}
+
 	public function test_the_end_of_a_freeze_schedules_one_replay(): void {
 		$held = $this->held();
 		$held->capture( 'POST', '/wp-comments-post.php' );
