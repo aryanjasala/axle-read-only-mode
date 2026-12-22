@@ -75,7 +75,7 @@ Every blocked attempt is listed: who tried, when, and what (a post save, an uplo
 
 = Comments sent during a freeze are kept =
 
-Turn on "Save comments from visitors" in the Settings tab and a comment sent during a freeze is saved instead of refused. The visitor is told it is saved. A few seconds after the freeze ends it is posted as a normal comment, under your moderation and spam rules. A list on the screen shows what is waiting, with Post them now and Discard all, and `wp axle-read-only-mode held` does the same. Off by default. The name, email address and text are kept only until the comment is posted, discarded or 30 days pass, and the WordPress privacy tools export and erase them by email address.
+Turn on "Save comments from visitors" in the Settings tab and a comment sent during a freeze is saved instead of refused. The visitor is told it is saved. A few seconds after the freeze ends it is posted as a normal comment, under your moderation and spam rules. A list on the screen shows what is waiting, with Post them now and Discard all, and `wp axle-read-only-mode held` does the same. Off by default. A site that asks people to sign in to comment keeps nothing from guests, and a reply to a comment that is gone is dropped. Captcha plugins run when the comment is posted, not when it is sent. The name, email address, text, IP address and browser are kept only until the comment is posted, discarded or 30 days pass, and the WordPress privacy tools export and erase them by email address.
 
 = What changed while the site was frozen? =
 

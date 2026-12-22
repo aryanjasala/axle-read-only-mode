@@ -42,7 +42,7 @@ When you move a site to a new server, or replace the live database with one from
 - Block editor disables Save and Publish and says why, including for people who already have it open
 - REST and XML-RPC writes get `423 Locked`. Reads still work
 - Visitors posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
-- Comments kept, then posted: turn on "Save comments from visitors" in Settings and a comment sent during a freeze is saved, the visitor is told so, and it is posted as a normal comment (moderation and spam checks apply) shortly after the freeze ends. A list on the screen shows what is waiting, with Post them now and Discard all
+- Comments kept, then posted: turn on "Save comments from visitors" in Settings and a comment sent during a freeze is saved, the visitor is told so, and it is posted as a normal comment (moderation and spam checks apply) shortly after the freeze ends. Sites that ask people to sign in keep nothing from guests, and a reply to a comment that is gone is dropped. Captcha plugins run when it is posted, not when it is sent. A list on the screen shows what is waiting, with Post them now and Discard all
 - Blocked people are told: a signed-in person whose save was refused gets an "Email me when the freeze ends" link on the refusal page, and one email when the site is open again
 - Shoppers already paying can finish: for the first 10 minutes of a freeze, WooCommerce orders made before it can still be paid (the return from the payment page and the webhooks of Stripe, WooPayments and PayPal). New checkouts wait, and the status card lists the orders that came through. Works with HPOS
 - WP-Cron is held back and runs when the freeze ends
