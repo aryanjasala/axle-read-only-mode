@@ -111,6 +111,11 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_default_duration` | filter | `( int $minutes )`. Length when none is given: the admin bar quick freeze, `wp axle-read-only-mode on` and the PHP API. Also preselected on the screen. Default 60, `0` for no end |
 | `axle_read_only_mode_hold_submissions` | filter | `( bool $enabled )`. Whether visitor comments sent during a freeze are kept and posted when it ends. Default: the "Save comments from visitors" setting, off until turned on |
 | `axle_read_only_mode_hold_setting_saved` | action | `( bool $hold, bool $network )`. After that setting is saved |
+| `axle_read_only_mode_hold_forms` | filter | `( bool $enabled )`. Whether form entries (Contact Form 7) sent during a freeze are kept and sent when it ends. Default: the "Form entries" setting, off until turned on |
+| `axle_read_only_mode_forms_setting_saved` | action | `( bool $forms, bool $network )`. After the "Form entries" setting is saved |
+| `axle_read_only_mode_capture_rest` | filter | `( array\|null $response, WP_REST_Request $request )`. A REST request a freeze refused: keep the form entry it carries with `hold()` and return the answer the plugin's script expects, or leave null to refuse it as usual. Contact Form 7 is handled this way |
+| `axle_read_only_mode_held_form_max_length` | filter | `( int $max )`. The most characters a kept Contact Form 7 entry may hold in all its fields. A bigger one is refused as before. Default 20000, at least 1000 |
+| `axle_read_only_mode_cf7_replayed` | action | `( string $status, array $entry )`. A kept entry was sent through its Contact Form 7 form: the form's own status (`mail_sent`, `mail_failed`, `spam`, `validation_failed`). Personal data: handle with care |
 | `axle_read_only_mode_held_message` | filter | `( string $message )`. What a visitor reads when their comment was kept |
 | `axle_read_only_mode_held_limit` | filter | `( int $limit )`. How many comments are kept at most. Default 200 |
 | `axle_read_only_mode_held_retention_days` | filter | `( int $days )`. How long an unposted comment is kept. Default 30, at least 1 |
@@ -392,7 +397,7 @@ wp axle-read-only-mode disallow <rest|path|ajax|user> <value> [--network]
 wp axle-read-only-mode allowed [--network] [--format=table|csv|json|count]
 wp axle-read-only-mode notify [--enable|--disable] [--to=<emails>] [--events=<list>] [--network]
 wp axle-read-only-mode health [--format=table|json]
-wp axle-read-only-mode held [list|replay|discard|enable|disable] [--id=<id>] [--format=table|csv|json|count]
+wp axle-read-only-mode held [list|replay|discard|enable|disable|enable-forms|disable-forms] [--id=<id>] [--format=table|csv|json|count]
 wp axle-read-only-mode waiting [--send|--clear]
 ```
 
