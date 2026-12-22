@@ -48,6 +48,7 @@ final class PaymentGraceTest extends TestCase {
 				'meta'    => array(
 					'_stripe_intent_id' => 'pi_stripe41',
 					'_intent_id'        => 'pi_wcpay41',
+					'_ppcp_paypal_order_id' => '5O190127TN364715T',
 				),
 			),
 			// Began after the freeze started: a new checkout.
@@ -260,15 +261,36 @@ final class PaymentGraceTest extends TestCase {
 		$this->assertSame( 0, $this->grace()->paying_order( 'ajax' ), 'The payment must be the one the order is waiting for.' );
 	}
 
-	public function test_paypal_payments_webhook_names_the_order_in_custom_id(): void {
+	public function test_paypal_payments_webhook_names_the_order_in_custom_id_and_the_paypal_order(): void {
 		$event = array(
 			'event_type' => 'PAYMENT.CAPTURE.COMPLETED',
-			'resource'   => array( 'custom_id' => '41' ),
+			'resource'   => array(
+				'custom_id'          => '41',
+				'supplementary_data' => array( 'related_ids' => array( 'order_id' => '5O190127TN364715T' ) ),
+			),
 		);
 		$this->assertSame( 41, $this->grace()->paying_order( 'rest', $this->rest( '/paypal/v1/incoming', $event ) ) );
 
-		$event = array( 'resource' => array( 'purchase_units' => array( array( 'custom_id' => 'pcp_customer_7' ), array( 'custom_id' => '41' ) ) ) );
+		$event = array(
+			'resource' => array(
+				'id'             => '5O190127TN364715T',
+				'purchase_units' => array( array( 'custom_id' => 'pcp_customer_7' ), array( 'custom_id' => '41' ) ),
+			),
+		);
 		$this->assertSame( 41, $this->grace()->paying_order( 'rest', $this->rest( '/paypal/v1/incoming', $event ) ) );
+	}
+
+	public function test_paypal_payments_webhook_with_only_a_custom_id_is_not_let_through(): void {
+		$event = array( 'resource' => array( 'custom_id' => '41' ) );
+		$this->assertSame( 0, $this->grace()->paying_order( 'rest', $this->rest( '/paypal/v1/incoming', $event ) ) );
+
+		$event = array(
+			'resource' => array(
+				'custom_id' => '41',
+				'id'        => 'someone-elses-order',
+			),
+		);
+		$this->assertSame( 0, $this->grace()->paying_order( 'rest', $this->rest( '/paypal/v1/incoming', $event ) ) );
 	}
 
 	public function test_nothing_gets_through_after_the_window(): void {
@@ -325,7 +347,12 @@ final class PaymentGraceTest extends TestCase {
 		$guard   = new RestGuard( new Blocker( $state, new BlockedLog( new History() ), new PaymentGrace( $state ) ) );
 		$request = $this->rest(
 			'/paypal/v1/incoming',
-			array( 'resource' => array( 'custom_id' => '41' ) )
+			array(
+				'resource' => array(
+					'custom_id' => '41',
+					'id'        => '5O190127TN364715T',
+				),
+			)
 		);
 
 		$this->assertNull( $guard->guard( null, null, $request ) );
