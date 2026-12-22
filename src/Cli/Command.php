@@ -1045,7 +1045,7 @@ final class Command {
 	 * ## OPTIONS
 	 *
 	 * [<task>]
-	 * : list (default), replay, discard, enable or disable. Enable and disable turn on keeping comments during a freeze.
+	 * : list (default), replay, discard, enable, disable, enable-forms or disable-forms. Enable and disable turn on keeping comments during a freeze. The forms tasks do the same for Contact Form 7 entries.
 	 *
 	 * [--id=<id>]
 	 * : For discard: one entry. Without it, every held comment is discarded.
@@ -1085,6 +1085,12 @@ final class Command {
 			return;
 		}
 
+		if ( in_array( $task, array( 'enable-forms', 'disable-forms' ), true ) ) {
+			$this->settings_for( array() )->save_forms( 'enable-forms' === $task );
+			\WP_CLI::success( 'enable-forms' === $task ? 'Contact Form 7 entries sent during a freeze are kept.' : 'Contact Form 7 entries sent during a freeze are refused.' );
+			return;
+		}
+
 		if ( 'discard' === $task ) {
 			$gone = $this->held->discard( isset( $assoc_args['id'] ) ? (string) $assoc_args['id'] : '' );
 			\WP_CLI::success( sprintf( 'Discarded %d.', $gone ) );
@@ -1092,7 +1098,7 @@ final class Command {
 		}
 
 		if ( 'list' !== $task ) {
-			\WP_CLI::error( 'Unknown task. Use list, replay, discard, enable or disable.' );
+			\WP_CLI::error( 'Unknown task. Use list, replay, discard, enable, disable, enable-forms or disable-forms.' );
 		}
 
 		$rows = array_map(
