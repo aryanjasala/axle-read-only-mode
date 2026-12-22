@@ -286,6 +286,7 @@ final class Plugin {
 			$this->held,
 			$this->waiting,
 			new ToolsPage( $this->state, $this->freezer, $this->log, $this->history, $this->settings, $this->checks, $this->planner, $this->green, $this->grace, $this->held, $this->waiting ),
+			new Proof( $this->log ),
 			new AdminBar( $this->state ),
 			new EditorLock( $this->state, $heads_up ),
 			$heads_up,
