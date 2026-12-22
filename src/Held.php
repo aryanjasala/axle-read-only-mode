@@ -26,6 +26,7 @@ final class Held implements Service {
 
 	public const OPTION = 'axle_read_only_mode_held';
 	public const CRON   = 'axle_read_only_mode_replay_cron';
+	public const LOCK   = 'axle_read_only_mode_held_lock';
 
 	/**
 	 * Saved freeze.
@@ -117,6 +118,59 @@ final class Held implements Service {
 		}
 
 		delete_option( self::OPTION );
+	}
+
+	/**
+	 * Changes the saved list while holding a short lock, so two requests at the same moment cannot overwrite each other.
+	 *
+	 * @param callable $change Receives the current entries and returns the entries to keep, or null to change nothing.
+	 * @return bool False when the lock could not be taken. The list is left as it was.
+	 */
+	private function change( callable $change ): bool {
+		if ( ! self::lock() ) {
+			return false;
+		}
+
+		try {
+			$kept = $change( $this->all() );
+			if ( is_array( $kept ) ) {
+				self::save( $kept );
+			}
+		} finally {
+			delete_option( self::LOCK );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Takes the lock on the list. An old lock left by a request that died is taken over.
+	 *
+	 * @return bool
+	 */
+	private static function lock(): bool {
+		/**
+		 * Filters how many 50 ms waits a request makes for the list's lock before it gives up.
+		 *
+		 * @param int $tries Default 40 (two seconds). At least 1.
+		 */
+		$tries = max( 1, (int) apply_filters( 'axle_read_only_mode_held_lock_tries', 40 ) );
+
+		for ( $try = 0; $try < $tries; $try++ ) {
+			if ( add_option( self::LOCK, (string) time(), '', false ) ) {
+				return true;
+			}
+
+			// A lock older than ten seconds belongs to a request that never finished.
+			if ( time() - (int) get_option( self::LOCK, 0 ) > 10 ) {
+				delete_option( self::LOCK );
+				continue;
+			}
+
+			usleep( 50000 );
+		}
+
+		return false;
 	}
 
 	/**
@@ -212,29 +266,50 @@ final class Held implements Service {
 			$entry
 		);
 
-		$all  = $this->all();
 		$hash = md5( wp_json_encode( array( $entry['type'], $entry['post'] ?? 0, $entry['email'] ?? '', $entry['content'] ?? '', $entry['data'] ?? '' ) ) );
-
-		// Pressing the button twice keeps one.
-		foreach ( $all as $held ) {
-			if ( ( $held['hash'] ?? '' ) === $hash ) {
-				return true;
-			}
-		}
 
 		/**
 		 * Filters how many submissions are kept during one freeze.
 		 *
 		 * @param int $limit Default 200.
 		 */
-		if ( count( $all ) >= max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) ) ) {
-			return false;
-		}
+		$limit = max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) );
 
 		$entry['hash'] = $hash;
 		$entry['id']   = substr( $hash, 0, 12 ) . dechex( $entry['time'] );
-		$all[]         = $entry;
-		update_option( self::OPTION, $all, false );
+		$kept          = false;
+		$added         = false;
+
+		$locked = $this->change(
+			static function ( array $all ) use ( $entry, $hash, $limit, &$kept, &$added ): ?array {
+				// Pressing the button twice keeps one.
+				foreach ( $all as $held ) {
+					if ( ( $held['hash'] ?? '' ) === $hash ) {
+						$kept = true;
+
+						return null;
+					}
+				}
+
+				if ( count( $all ) >= $limit ) {
+					return null;
+				}
+
+				$all[] = $entry;
+				$kept  = true;
+				$added = true;
+
+				return $all;
+			}
+		);
+
+		if ( ! $locked || ! $kept ) {
+			return false;
+		}
+
+		if ( ! $added ) {
+			return true;
+		}
 
 		/**
 		 * Fires when a submission is kept to be posted when the freeze ends.
@@ -253,20 +328,24 @@ final class Held implements Service {
 	 * @return int Entries removed.
 	 */
 	public function discard( string $id = '' ): int {
-		$all  = $this->all();
-		$kept = '' === $id ? array() : array_values(
-			array_filter(
-				$all,
-				static function ( array $entry ) use ( $id ): bool {
-					return ( $entry['id'] ?? '' ) !== $id;
-				}
-			)
+		$gone = 0;
+		$this->change(
+			static function ( array $all ) use ( $id, &$gone ): ?array {
+				$kept = '' === $id ? array() : array_values(
+					array_filter(
+						$all,
+						static function ( array $entry ) use ( $id ): bool {
+							return ( $entry['id'] ?? '' ) !== $id;
+						}
+					)
+				);
+				$gone = count( $all ) - count( $kept );
+
+				return $gone ? $kept : null;
+			}
 		);
 
-		$gone = count( $all ) - count( $kept );
 		if ( $gone ) {
-			self::save( $kept );
-
 			/**
 			 * Fires when held submissions are discarded without being posted.
 			 *
@@ -344,35 +423,54 @@ final class Held implements Service {
 		 *
 		 * @param int $batch Default 25.
 		 */
-		$batch = $batch > 0 ? $batch : max( 1, (int) apply_filters( 'axle_read_only_mode_replay_batch', 25 ) );
-		$all   = $this->all();
-		$keep  = array();
+		$batch   = $batch > 0 ? $batch : max( 1, (int) apply_filters( 'axle_read_only_mode_replay_batch', 25 ) );
+		$all     = $this->all();
+		$handled = array();
 
 		foreach ( $all as $index => $entry ) {
 			if ( $index >= $batch ) {
-				$keep[] = $entry;
-				continue;
+				break;
 			}
 
 			$done = $this->replay_one( $entry );
 			if ( true === $done ) {
 				++$result['posted'];
+				$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 			} elseif ( false === $done ) {
 				++$result['dropped'];
+				$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 			} else {
 				// A temporary failure: keep it, but give up after three tries.
 				$entry['tries'] = (int) ( $entry['tries'] ?? 0 ) + 1;
 				if ( $entry['tries'] < 3 ) {
-					$keep[] = $entry;
+					$handled[ (string) ( $entry['id'] ?? '' ) ] = $entry;
 				} else {
 					++$result['dropped'];
+					$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 				}
 				++$result['failed'];
 			}
 		}
 
-		self::save( $keep );
-		$result['left'] = count( $keep );
+		// Comments held while this batch ran are in the saved list, not in $all: only the entries handled here are removed or updated.
+		$left = count( $all ) - min( $batch, count( $all ) );
+		$this->change(
+			static function ( array $current ) use ( $handled, &$left ): array {
+				$keep = array();
+				foreach ( $current as $entry ) {
+					$id = (string) ( $entry['id'] ?? '' );
+					if ( ! array_key_exists( $id, $handled ) ) {
+						$keep[] = $entry;
+					} elseif ( null !== $handled[ $id ] ) {
+						$keep[] = $handled[ $id ];
+					}
+				}
+				$left = count( $keep );
+
+				return $keep;
+			}
+		);
+		$result['left'] = $left;
 
 		/**
 		 * Fires after a run of held submissions was posted.
@@ -529,19 +627,22 @@ final class Held implements Service {
 	 * @return array{items_removed: bool, items_retained: bool, messages: string[], done: bool}
 	 */
 	public function erase( $email ): array {
-		$all     = $this->all();
-		$kept    = array_values(
-			array_filter(
-				$all,
-				function ( array $entry ) use ( $email ): bool {
-					return ! self::is_from( $entry, (string) $email );
-				}
-			)
+		$removed = false;
+		$this->change(
+			static function ( array $all ) use ( $email, &$removed ): ?array {
+				$kept    = array_values(
+					array_filter(
+						$all,
+						static function ( array $entry ) use ( $email ): bool {
+							return ! self::is_from( $entry, (string) $email );
+						}
+					)
+				);
+				$removed = count( $kept ) !== count( $all );
+
+				return $removed ? $kept : null;
+			}
 		);
-		$removed = count( $kept ) !== count( $all );
-		if ( $removed ) {
-			self::save( $kept );
-		}
 
 		return array(
 			'items_removed'  => $removed,
