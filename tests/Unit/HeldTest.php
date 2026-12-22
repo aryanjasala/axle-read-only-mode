@@ -37,6 +37,13 @@ final class HeldTest extends TestCase {
 	 */
 	private string $comment_status = 'open';
 
+	/**
+	 * Cron hooks scheduled by the test.
+	 *
+	 * @var string[]
+	 */
+	private array $scheduled = array();
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -75,6 +82,14 @@ final class HeldTest extends TestCase {
 		Functions\when( 'is_email' )->alias(
 			static function ( $email ) {
 				return false !== strpos( (string) $email, '@' ) ? $email : false;
+			}
+		);
+		$this->scheduled = array();
+		Functions\when( 'wp_next_scheduled' )->justReturn( false );
+		Functions\when( 'wp_schedule_single_event' )->alias(
+			function ( $time, $hook ) {
+				$this->scheduled[] = $hook;
+				return true;
 			}
 		);
 		Functions\when( 'wp_slash' )->returnArg();
@@ -326,10 +341,11 @@ final class HeldTest extends TestCase {
 	public function test_the_end_of_a_freeze_schedules_one_replay(): void {
 		$held = $this->held();
 		$held->capture( 'POST', '/wp-comments-post.php' );
-		Functions\when( 'wp_next_scheduled' )->justReturn( false );
-		Functions\expect( 'wp_schedule_single_event' )->once()->with( \Mockery::type( 'int' ), Held::CRON );
+		$this->scheduled = array();
 
 		$held->on_ended( array(), 'user' );
+
+		$this->assertSame( array( Held::CRON ), $this->scheduled );
 	}
 
 	public function test_the_cron_event_does_not_share_a_name_with_a_filter(): void {
@@ -341,8 +357,63 @@ final class HeldTest extends TestCase {
 	public function test_a_replaced_freeze_does_not_schedule_a_replay(): void {
 		$held = $this->held();
 		$held->capture( 'POST', '/wp-comments-post.php' );
-		Functions\expect( 'wp_schedule_single_event' )->never();
+		$this->scheduled = array();
 
 		$held->on_ended( array(), 'replaced' );
+
+		$this->assertSame( array(), $this->scheduled );
+	}
+
+	public function test_a_held_comment_schedules_the_sweep(): void {
+		$this->held()->capture( 'POST', '/wp-comments-post.php' );
+
+		$this->assertSame( array( Held::SWEEP ), $this->scheduled );
+	}
+
+	public function test_expired_entries_are_deleted_not_just_hidden(): void {
+		$held                      = $this->held();
+		$this->options[ Held::OPTION ] = array(
+			array( 'id' => 'old', 'type' => 'comment', 'time' => time() - 90 * DAY_IN_SECONDS, 'email' => 'a@example.com' ),
+			array( 'id' => 'new', 'type' => 'comment', 'time' => time() - 60, 'email' => 'b@example.com' ),
+		);
+		Actions\expectDone( 'axle_read_only_mode_held_purged' )->once()->with( 1 );
+
+		$this->assertSame( 1, $held->purge() );
+		$this->assertCount( 1, $this->options[ Held::OPTION ] );
+		$this->assertSame( 'new', $this->options[ Held::OPTION ][0]['id'] );
+	}
+
+	public function test_when_everything_expired_the_option_is_removed(): void {
+		$held                      = $this->held();
+		$this->options[ Held::OPTION ] = array(
+			array( 'id' => 'old', 'type' => 'comment', 'time' => time() - 90 * DAY_IN_SECONDS ),
+		);
+		$this->end_freeze();
+
+		$held->on_ended( array(), 'user' );
+
+		$this->assertArrayNotHasKey( Held::OPTION, $this->options );
+		$this->assertSame( array(), $this->scheduled );
+	}
+
+	public function test_the_sweep_replays_when_the_freeze_ended_without_the_hook(): void {
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+		$this->scheduled = array();
+
+		$held->sweep();
+
+		$this->assertSame( array( Held::CRON ), $this->scheduled );
+	}
+
+	public function test_the_sweep_comes_back_while_the_site_is_frozen(): void {
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->scheduled = array();
+
+		$held->sweep();
+
+		$this->assertSame( array( Held::SWEEP ), $this->scheduled );
 	}
 }
