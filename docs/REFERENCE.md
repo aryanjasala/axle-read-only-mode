@@ -177,6 +177,11 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_tally_flush_seconds` | filter | `( int $seconds )`. With a persistent object cache, how often the counts move from the cache to the database. Default 60. Without one, every request adds to the count in the database at once |
 | `axle_read_only_mode_kept_edits_days` | filter | `( int $days )`. How long edits kept in the browser during a freeze are offered back. Default 7. Older copies are dropped without asking |
 | `axle_read_only_mode_history_size` | filter | `( int $size )`. Past freezes the history keeps. Default 10 |
+| `axle_read_only_mode_proof_enabled` | filter | `( bool $enabled )`. Whether the site is fingerprinted when a freeze starts and compared when it ends. Default true |
+| `axle_read_only_mode_proof_scan_modified` | filter | `( bool $scan )`. Whether the end of a freeze counts the posts and orders edited during it, one scan of the modified time. Turn it off on a site with millions of posts. Default true |
+| `axle_read_only_mode_proof_ignored_comment_types` | filter | `( string[] $types )`. Comment types freeze proof ignores, such as logs other plugins write. Default `action_log`, `order_note`, `webhook_delivery` |
+| `axle_read_only_mode_proof_size` | filter | `( int $size )`. How many past results are kept. Default: the history size, 10 |
+| `axle_read_only_mode_proof_ready` | action | `( array $result, array $state )`. A freeze ended and what changed during it was worked out: `start`, `end`, `clean`, `changes` (area => `added`, `removed`, `changed`), `allowed` (how it was let through => count) and `blocked` |
 | `axle_read_only_mode_capability` | filter | `( string $capability )`. Who may freeze and unfreeze. Default `manage_options` |
 | `axle_read_only_mode_logged_allowed` | filter | `( int $limit )`. Requests let through that the log keeps per freeze. Default 25, `0` for none |
 | `axle_read_only_mode_allow_limit` | filter | `( int $limit )`. Entries each part of the allow-list holds. Default 50 |
@@ -386,6 +391,7 @@ wp axle-read-only-mode disallow <rest|path|ajax|user> <value> [--network]
 wp axle-read-only-mode allowed [--network] [--format=table|csv|json|count]
 wp axle-read-only-mode notify [--enable|--disable] [--to=<emails>] [--events=<list>] [--network]
 wp axle-read-only-mode health [--format=table|json]
+wp axle-read-only-mode proof [--format=table|csv|json|count]
 wp axle-read-only-mode held [list|replay|discard|enable|disable] [--id=<id>] [--format=table|csv|json|count]
 wp axle-read-only-mode waiting [--send|--clear]
 ```
