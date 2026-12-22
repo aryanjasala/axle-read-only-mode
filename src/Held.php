@@ -27,6 +27,7 @@ final class Held implements Service {
 	public const OPTION = 'axle_read_only_mode_held';
 	public const CRON   = 'axle_read_only_mode_replay_cron';
 	public const LOCK   = 'axle_read_only_mode_held_lock';
+	public const SWEEP  = 'axle_read_only_mode_held_sweep';
 
 	/**
 	 * Saved freeze.
@@ -60,6 +61,7 @@ final class Held implements Service {
 		add_action( 'axle_read_only_mode_ended', array( $this, 'on_ended' ), 30, 2 );
 		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_ended' ), 30, 2 );
 		add_action( self::CRON, array( $this, 'run' ) );
+		add_action( self::SWEEP, array( $this, 'sweep' ) );
 		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'add_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $this, 'add_eraser' ) );
 		add_action( 'admin_init', array( $this, 'privacy_policy' ) );
@@ -328,6 +330,8 @@ final class Held implements Service {
 			return true;
 		}
 
+		$this->schedule_sweep();
+
 		/**
 		 * Fires when a submission is kept to be posted when the freeze ends.
 		 *
@@ -383,11 +387,86 @@ final class Held implements Service {
 	 */
 	public function on_ended( $freeze = array(), $ended_by = 'user' ): void {
 		unset( $freeze );
-		if ( 'replaced' === $ended_by || ! $this->count() ) {
+		if ( 'replaced' === $ended_by ) {
+			return;
+		}
+
+		$this->purge();
+		if ( ! $this->count() ) {
 			return;
 		}
 
 		$this->schedule( 30 );
+	}
+
+	/**
+	 * Deletes held submissions that are past the retention period.
+	 *
+	 * Reading the list hides them, this removes them, so a name, email address and text are not kept for good.
+	 *
+	 * @return int Entries deleted.
+	 */
+	public function purge(): int {
+		$saved = get_option( self::OPTION, array() );
+		$total = is_array( $saved ) ? count( $saved ) : 0;
+		if ( ! $total || $total === $this->count() ) {
+			return 0;
+		}
+
+		$gone = 0;
+		$this->change(
+			static function ( array $all ) use ( $total, &$gone ): array {
+				$gone = $total - count( $all );
+
+				return $all;
+			}
+		);
+
+		if ( $gone > 0 ) {
+			/**
+			 * Fires when held submissions past the retention period are deleted.
+			 *
+			 * @param int $gone Entries deleted.
+			 */
+			do_action( 'axle_read_only_mode_held_purged', $gone );
+		}
+
+		return max( 0, $gone );
+	}
+
+	/**
+	 * WP-Cron event, while submissions are held: delete the old ones, post the rest if the site is open, and come back.
+	 *
+	 * This also covers a freeze that ended without the end hook, such as removing the AXLE_READ_ONLY_MODE constant.
+	 */
+	public function sweep(): void {
+		$this->purge();
+		if ( ! $this->count() ) {
+			return;
+		}
+
+		if ( $this->state->is_frozen() ) {
+			$this->schedule_sweep();
+
+			return;
+		}
+
+		$this->schedule( 30 );
+	}
+
+	/**
+	 * Schedules the next sweep, if none is waiting.
+	 */
+	private function schedule_sweep(): void {
+		/**
+		 * Filters how many seconds pass between sweeps of the held list.
+		 *
+		 * @param int $seconds Default 86400 (a day). At least 60.
+		 */
+		$seconds = max( 60, (int) apply_filters( 'axle_read_only_mode_held_sweep_interval', DAY_IN_SECONDS ) );
+		if ( ! wp_next_scheduled( self::SWEEP ) ) {
+			wp_schedule_single_event( time() + $seconds, self::SWEEP );
+		}
 	}
 
 	/**
