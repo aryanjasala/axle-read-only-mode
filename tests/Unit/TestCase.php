@@ -122,6 +122,24 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 				}
 				$this->options[ $name ] = (string) ( (int) $this->options[ $name ] + $count );
 				return 1;
+			},
+			function ( string $op, array $args ) {
+				$name = (string) $args[0];
+				if ( 'get' === $op ) {
+					return array_key_exists( $name, $this->options ) ? (string) $this->options[ $name ] : null;
+				}
+				if ( 'insert' === $op ) {
+					if ( array_key_exists( $name, $this->options ) ) {
+						return 0;
+					}
+					$this->options[ $name ] = (string) $args[1];
+					return 1;
+				}
+				if ( array_key_exists( $name, $this->options ) && ( ! isset( $args[1] ) || (string) $this->options[ $name ] === (string) $args[1] ) ) {
+					unset( $this->options[ $name ] );
+					return 1;
+				}
+				return 0;
 			}
 		) {
 			/**
@@ -145,8 +163,16 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 			 */
 			private $add;
 
-			public function __construct( callable $add ) {
+			/**
+			 * Inserts, reads and deletes a single option row.
+			 *
+			 * @var callable
+			 */
+			private $row;
+
+			public function __construct( callable $add, callable $row ) {
 				$this->add = $add;
+				$this->row = $row;
 			}
 
 			public function prepare( $query, ...$args ) {
@@ -162,7 +188,19 @@ abstract class TestCase extends \PHPUnit\Framework\TestCase {
 					return ( $this->add )( (string) $prepared[1][1], (int) $prepared[1][0] );
 				}
 
+				if ( is_array( $prepared ) && 0 === strpos( $prepared[0], 'INSERT IGNORE' ) ) {
+					return ( $this->row )( 'insert', $prepared[1] );
+				}
+
+				if ( is_array( $prepared ) && 0 === strpos( $prepared[0], 'DELETE FROM' ) ) {
+					return ( $this->row )( 'delete', $prepared[1] );
+				}
+
 				return 0;
+			}
+
+			public function get_var( $prepared ) {
+				return ( $this->row )( 'get', $prepared[1] );
 			}
 		};
 	}

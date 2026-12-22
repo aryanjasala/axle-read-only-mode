@@ -26,6 +26,9 @@ final class Held implements Service {
 
 	public const OPTION = 'axle_read_only_mode_held';
 	public const CRON   = 'axle_read_only_mode_replay_cron';
+	public const LOCK   = 'axle_read_only_mode_held_lock';
+	public const SWEEP  = 'axle_read_only_mode_held_sweep';
+	public const SITES  = 'axle_read_only_mode_held_sites';
 
 	/**
 	 * Saved freeze.
@@ -57,8 +60,10 @@ final class Held implements Service {
 	 */
 	public function register(): void {
 		add_action( 'axle_read_only_mode_ended', array( $this, 'on_ended' ), 30, 2 );
-		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_ended' ), 30, 2 );
+		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_network_ended' ), 30, 2 );
+		add_action( self::SITES, array( $this, 'run_sites' ) );
 		add_action( self::CRON, array( $this, 'run' ) );
+		add_action( self::SWEEP, array( $this, 'sweep' ) );
 		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'add_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $this, 'add_eraser' ) );
 		add_action( 'admin_init', array( $this, 'privacy_policy' ) );
@@ -120,6 +125,76 @@ final class Held implements Service {
 	}
 
 	/**
+	 * Changes the saved list while holding a short lock, so two requests at the same moment cannot overwrite each other.
+	 *
+	 * @param callable $change Receives the current entries and returns the entries to keep, or null to change nothing.
+	 * @return bool False when the lock could not be taken. The list is left as it was.
+	 */
+	private function change( callable $change ): bool {
+		if ( ! self::lock() ) {
+			return false;
+		}
+
+		try {
+			$kept = $change( $this->all() );
+			if ( is_array( $kept ) ) {
+				self::save( $kept );
+			}
+		} finally {
+			self::unlock();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Takes the lock on the list. An old lock left by a request that died is taken over.
+	 *
+	 * @return bool
+	 */
+	private static function lock(): bool {
+		/**
+		 * Filters how many 50 ms waits a request makes for the list's lock before it gives up.
+		 *
+		 * @param int $tries Default 40 (two seconds). At least 1.
+		 */
+		$tries = max( 1, (int) apply_filters( 'axle_read_only_mode_held_lock_tries', 40 ) );
+
+		global $wpdb;
+
+		for ( $try = 0; $try < $tries; $try++ ) {
+			// add_option() is not atomic: two requests can both pass its check. INSERT IGNORE lets only one create the row, as core does for its own locks.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+			if ( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'no' )", self::LOCK, (string) time() ) ) ) {
+				return true;
+			}
+
+			// A lock older than ten seconds belongs to a request that never finished. Only that row is removed, so a lock taken a moment later stays.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+			$since = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK ) );
+			if ( null !== $since && time() - (int) $since > 10 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+				$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK, (string) $since ) );
+				continue;
+			}
+
+			usleep( 50000 );
+		}
+
+		return false;
+	}
+
+	/**
+	 * Releases the lock on the list.
+	 */
+	private static function unlock(): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", self::LOCK ) );
+	}
+
+	/**
 	 * Number of held submissions.
 	 *
 	 * @return int
@@ -167,14 +242,34 @@ final class Held implements Service {
 		}
 
 		$user_id = get_current_user_id();
-		$entry   = array(
+		// A site that asks people to sign in refuses a comment from a guest, so it is not kept to be posted as one later.
+		if ( ! $user_id && get_option( 'comment_registration' ) ) {
+			return false;
+		}
+
+		$parent = absint( Request::posted( 'comment_parent' ) );
+		if ( ! self::parent_fits( $parent, $post_id ) || self::too_long( 'comment_content', $content ) ) {
+			return false;
+		}
+
+		$entry = array(
 			'type'    => 'comment',
 			'time'    => time(),
 			'post'    => $post_id,
 			'user'    => $user_id,
 			'content' => $content,
-			'parent'  => absint( Request::posted( 'comment_parent' ) ),
+			'parent'  => $parent,
 		);
+
+		/**
+		 * Filters whether the visitor's IP address and browser are kept with a held comment, so the posted comment shows them and spam checks judge them.
+		 *
+		 * @param bool $keep Default true.
+		 */
+		if ( apply_filters( 'axle_read_only_mode_held_keep_ip', true ) ) {
+			$entry['ip']    = Request::client_ip();
+			$entry['agent'] = Request::client_agent();
+		}
 
 		if ( $user_id ) {
 			$user = wp_get_current_user();
@@ -191,9 +286,51 @@ final class Held implements Service {
 			if ( get_option( 'require_name_email' ) && ( '' === $entry['author'] || ! is_email( $entry['email'] ) ) ) {
 				return false;
 			}
+
+			if ( self::too_long( 'comment_author', $entry['author'] ) || self::too_long( 'comment_author_email', $entry['email'] ) || self::too_long( 'comment_author_url', $entry['url'] ) ) {
+				return false;
+			}
 		}
 
 		return $this->hold( $entry );
+	}
+
+	/**
+	 * Whether a reply's parent is one core would accept: it exists, is approved and belongs to the same post.
+	 *
+	 * @param int $reply_to The parent comment, 0 for none.
+	 * @param int $post_id  The post being commented on.
+	 * @return bool
+	 */
+	private static function parent_fits( int $reply_to, int $post_id ): bool {
+		if ( $reply_to < 1 ) {
+			return true;
+		}
+
+		$comment = get_comment( $reply_to );
+
+		return is_object( $comment ) && '0' !== (string) $comment->comment_approved && (int) $comment->comment_post_ID === $post_id;
+	}
+
+	/**
+	 * Whether a value is longer than the column that would store it, which core refuses.
+	 *
+	 * @param string $field Comment field, such as comment_content.
+	 * @param string $value The value.
+	 * @return bool
+	 */
+	private static function too_long( string $field, string $value ): bool {
+		$limits = wp_get_comment_fields_max_lengths();
+
+		/**
+		 * Filters the longest value a held comment may carry for one field. A longer one is refused, as core refuses it.
+		 *
+		 * @param int    $max   Default: the length of the database column.
+		 * @param string $field comment_content, comment_author, comment_author_email or comment_author_url.
+		 */
+		$max = (int) apply_filters( 'axle_read_only_mode_held_max_length', (int) ( $limits[ $field ] ?? 0 ), $field );
+
+		return $max > 0 && strlen( $value ) > $max;
 	}
 
 	/**
@@ -212,29 +349,52 @@ final class Held implements Service {
 			$entry
 		);
 
-		$all  = $this->all();
 		$hash = md5( wp_json_encode( array( $entry['type'], $entry['post'] ?? 0, $entry['email'] ?? '', $entry['content'] ?? '', $entry['data'] ?? '' ) ) );
-
-		// Pressing the button twice keeps one.
-		foreach ( $all as $held ) {
-			if ( ( $held['hash'] ?? '' ) === $hash ) {
-				return true;
-			}
-		}
 
 		/**
 		 * Filters how many submissions are kept during one freeze.
 		 *
 		 * @param int $limit Default 200.
 		 */
-		if ( count( $all ) >= max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) ) ) {
-			return false;
-		}
+		$limit = max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) );
 
 		$entry['hash'] = $hash;
 		$entry['id']   = substr( $hash, 0, 12 ) . dechex( $entry['time'] );
-		$all[]         = $entry;
-		update_option( self::OPTION, $all, false );
+		$kept          = false;
+		$added         = false;
+
+		$locked = $this->change(
+			static function ( array $all ) use ( $entry, $hash, $limit, &$kept, &$added ): ?array {
+				// Pressing the button twice keeps one.
+				foreach ( $all as $held ) {
+					if ( ( $held['hash'] ?? '' ) === $hash ) {
+						$kept = true;
+
+						return null;
+					}
+				}
+
+				if ( count( $all ) >= $limit ) {
+					return null;
+				}
+
+				$all[] = $entry;
+				$kept  = true;
+				$added = true;
+
+				return $all;
+			}
+		);
+
+		if ( ! $locked || ! $kept ) {
+			return false;
+		}
+
+		if ( ! $added ) {
+			return true;
+		}
+
+		$this->schedule_sweep();
 
 		/**
 		 * Fires when a submission is kept to be posted when the freeze ends.
@@ -253,20 +413,24 @@ final class Held implements Service {
 	 * @return int Entries removed.
 	 */
 	public function discard( string $id = '' ): int {
-		$all  = $this->all();
-		$kept = '' === $id ? array() : array_values(
-			array_filter(
-				$all,
-				static function ( array $entry ) use ( $id ): bool {
-					return ( $entry['id'] ?? '' ) !== $id;
-				}
-			)
+		$gone = 0;
+		$this->change(
+			static function ( array $all ) use ( $id, &$gone ): ?array {
+				$kept = '' === $id ? array() : array_values(
+					array_filter(
+						$all,
+						static function ( array $entry ) use ( $id ): bool {
+							return ( $entry['id'] ?? '' ) !== $id;
+						}
+					)
+				);
+				$gone = count( $all ) - count( $kept );
+
+				return $gone ? $kept : null;
+			}
 		);
 
-		$gone = count( $all ) - count( $kept );
 		if ( $gone ) {
-			self::save( $kept );
-
 			/**
 			 * Fires when held submissions are discarded without being posted.
 			 *
@@ -287,11 +451,114 @@ final class Held implements Service {
 	 */
 	public function on_ended( $freeze = array(), $ended_by = 'user' ): void {
 		unset( $freeze );
-		if ( 'replaced' === $ended_by || ! $this->count() ) {
+		if ( 'replaced' === $ended_by ) {
+			return;
+		}
+
+		$this->purge();
+		if ( ! $this->count() ) {
 			return;
 		}
 
 		$this->schedule( 30 );
+	}
+
+	/**
+	 * A network freeze ended: every site gets its turn, from WP-Cron.
+	 *
+	 * @param array  $freeze   The freeze that ended.
+	 * @param string $ended_by How it ended.
+	 */
+	public function on_network_ended( $freeze = array(), $ended_by = 'user' ): void {
+		unset( $freeze );
+		if ( 'replaced' !== $ended_by ) {
+			NetworkEnd::schedule( self::SITES );
+		}
+	}
+
+	/**
+	 * WP-Cron event after a network freeze: a batch of sites schedules the replay of its own held comments.
+	 *
+	 * @param int $offset First site of the batch.
+	 */
+	public function run_sites( $offset = 0 ): void {
+		NetworkEnd::walk(
+			self::SITES,
+			(int) $offset,
+			function (): void {
+				$this->on_ended( array(), 'network' );
+			}
+		);
+	}
+
+	/**
+	 * Deletes held submissions that are past the retention period.
+	 *
+	 * Reading the list hides them, this removes them, so a name, email address and text are not kept for good.
+	 *
+	 * @return int Entries deleted.
+	 */
+	public function purge(): int {
+		$saved = get_option( self::OPTION, array() );
+		$total = is_array( $saved ) ? count( $saved ) : 0;
+		if ( ! $total || $total === $this->count() ) {
+			return 0;
+		}
+
+		$gone = 0;
+		$this->change(
+			static function ( array $all ) use ( $total, &$gone ): array {
+				$gone = $total - count( $all );
+
+				return $all;
+			}
+		);
+
+		if ( $gone > 0 ) {
+			/**
+			 * Fires when held submissions past the retention period are deleted.
+			 *
+			 * @param int $gone Entries deleted.
+			 */
+			do_action( 'axle_read_only_mode_held_purged', $gone );
+		}
+
+		return max( 0, $gone );
+	}
+
+	/**
+	 * WP-Cron event, while submissions are held: delete the old ones, post the rest if the site is open, and come back.
+	 *
+	 * This also covers a freeze that ended without the end hook, such as removing the AXLE_READ_ONLY_MODE constant.
+	 */
+	public function sweep(): void {
+		$this->purge();
+		if ( ! $this->count() ) {
+			return;
+		}
+
+		if ( $this->state->is_frozen() ) {
+			$this->schedule_sweep();
+
+			return;
+		}
+
+		$this->schedule( 30 );
+	}
+
+	/**
+	 * Schedules the next sweep, if none is waiting.
+	 */
+	private function schedule_sweep(): void {
+		/**
+		 * Filters how many seconds pass between sweeps of the held list.
+		 *
+		 * @param int $seconds Default 86400 (a day). At least 60.
+		 */
+		$seconds = max( 60, (int) apply_filters( 'axle_read_only_mode_held_sweep_interval', DAY_IN_SECONDS ) );
+		if ( ! wp_next_scheduled( self::SWEEP ) ) {
+			wp_schedule_single_event( time() + $seconds, self::SWEEP );
+		}
 	}
 
 	/**
@@ -344,35 +611,54 @@ final class Held implements Service {
 		 *
 		 * @param int $batch Default 25.
 		 */
-		$batch = $batch > 0 ? $batch : max( 1, (int) apply_filters( 'axle_read_only_mode_replay_batch', 25 ) );
-		$all   = $this->all();
-		$keep  = array();
+		$batch   = $batch > 0 ? $batch : max( 1, (int) apply_filters( 'axle_read_only_mode_replay_batch', 25 ) );
+		$all     = $this->all();
+		$handled = array();
 
 		foreach ( $all as $index => $entry ) {
 			if ( $index >= $batch ) {
-				$keep[] = $entry;
-				continue;
+				break;
 			}
 
 			$done = $this->replay_one( $entry );
 			if ( true === $done ) {
 				++$result['posted'];
+				$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 			} elseif ( false === $done ) {
 				++$result['dropped'];
+				$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 			} else {
 				// A temporary failure: keep it, but give up after three tries.
 				$entry['tries'] = (int) ( $entry['tries'] ?? 0 ) + 1;
 				if ( $entry['tries'] < 3 ) {
-					$keep[] = $entry;
+					$handled[ (string) ( $entry['id'] ?? '' ) ] = $entry;
 				} else {
 					++$result['dropped'];
+					$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 				}
 				++$result['failed'];
 			}
 		}
 
-		self::save( $keep );
-		$result['left'] = count( $keep );
+		// Comments held while this batch ran are in the saved list, not in $all: only the entries handled here are removed or updated.
+		$left = count( $all ) - min( $batch, count( $all ) );
+		$this->change(
+			static function ( array $current ) use ( $handled, &$left ): array {
+				$keep = array();
+				foreach ( $current as $entry ) {
+					$id = (string) ( $entry['id'] ?? '' );
+					if ( ! array_key_exists( $id, $handled ) ) {
+						$keep[] = $entry;
+					} elseif ( null !== $handled[ $id ] ) {
+						$keep[] = $handled[ $id ];
+					}
+				}
+				$left = count( $keep );
+
+				return $keep;
+			}
+		);
+		$result['left'] = $left;
 
 		/**
 		 * Fires after a run of held submissions was posted.
@@ -417,6 +703,16 @@ final class Held implements Service {
 			return false;
 		}
 
+		// The site's rules may have changed while it was frozen.
+		if ( ! (int) ( $entry['user'] ?? 0 ) && get_option( 'comment_registration' ) ) {
+			return false;
+		}
+
+		$parent = (int) ( $entry['parent'] ?? 0 );
+		if ( ! self::parent_fits( $parent, $post_id ) ) {
+			return false;
+		}
+
 		$gmt  = gmdate( 'Y-m-d H:i:s', (int) $entry['time'] );
 		$data = array(
 			'comment_post_ID'      => $post_id,
@@ -424,9 +720,12 @@ final class Held implements Service {
 			'comment_author_email' => (string) ( $entry['email'] ?? '' ),
 			'comment_author_url'   => (string) ( $entry['url'] ?? '' ),
 			'comment_content'      => (string) ( $entry['content'] ?? '' ),
-			'comment_parent'       => (int) ( $entry['parent'] ?? 0 ),
+			'comment_parent'       => $parent,
 			'comment_type'         => 'comment',
 			'user_id'              => (int) ( $entry['user'] ?? 0 ),
+			// Empty, not the replayer's, when it was not kept: core would otherwise fill in the address that ran the cron.
+			'comment_author_IP'    => (string) ( $entry['ip'] ?? '' ),
+			'comment_agent'        => (string) ( $entry['agent'] ?? '' ),
 			'comment_date_gmt'     => $gmt,
 			'comment_date'         => get_date_from_gmt( $gmt ),
 		);
@@ -512,6 +811,14 @@ final class Held implements Service {
 						'name'  => __( 'Comment', 'axle-read-only-mode' ),
 						'value' => (string) ( $entry['content'] ?? '' ),
 					),
+					array(
+						'name'  => __( 'IP address', 'axle-read-only-mode' ),
+						'value' => (string) ( $entry['ip'] ?? '' ),
+					),
+					array(
+						'name'  => __( 'Browser', 'axle-read-only-mode' ),
+						'value' => (string) ( $entry['agent'] ?? '' ),
+					),
 				),
 			);
 		}
@@ -529,19 +836,22 @@ final class Held implements Service {
 	 * @return array{items_removed: bool, items_retained: bool, messages: string[], done: bool}
 	 */
 	public function erase( $email ): array {
-		$all     = $this->all();
-		$kept    = array_values(
-			array_filter(
-				$all,
-				function ( array $entry ) use ( $email ): bool {
-					return ! self::is_from( $entry, (string) $email );
-				}
-			)
+		$removed = false;
+		$this->change(
+			static function ( array $all ) use ( $email, &$removed ): ?array {
+				$kept    = array_values(
+					array_filter(
+						$all,
+						static function ( array $entry ) use ( $email ): bool {
+							return ! self::is_from( $entry, (string) $email );
+						}
+					)
+				);
+				$removed = count( $kept ) !== count( $all );
+
+				return $removed ? $kept : null;
+			}
 		);
-		$removed = count( $kept ) !== count( $all );
-		if ( $removed ) {
-			self::save( $kept );
-		}
 
 		return array(
 			'items_removed'  => $removed,
@@ -572,7 +882,7 @@ final class Held implements Service {
 
 		wp_add_privacy_policy_content(
 			__( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
-			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address and website until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
+			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address, website, IP address and browser until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
 		);
 	}
 }
