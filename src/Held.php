@@ -137,7 +137,7 @@ final class Held implements Service {
 				self::save( $kept );
 			}
 		} finally {
-			delete_option( self::LOCK );
+			self::unlock();
 		}
 
 		return true;
@@ -156,14 +156,21 @@ final class Held implements Service {
 		 */
 		$tries = max( 1, (int) apply_filters( 'axle_read_only_mode_held_lock_tries', 40 ) );
 
+		global $wpdb;
+
 		for ( $try = 0; $try < $tries; $try++ ) {
-			if ( add_option( self::LOCK, (string) time(), '', false ) ) {
+			// add_option() is not atomic: two requests can both pass its check. INSERT IGNORE lets only one create the row, as core does for its own locks.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+			if ( $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'no' )", self::LOCK, (string) time() ) ) ) {
 				return true;
 			}
 
-			// A lock older than ten seconds belongs to a request that never finished.
-			if ( time() - (int) get_option( self::LOCK, 0 ) > 10 ) {
-				delete_option( self::LOCK );
+			// A lock older than ten seconds belongs to a request that never finished. Only that row is removed, so a lock taken a moment later stays.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+			$since = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::LOCK ) );
+			if ( null !== $since && time() - (int) $since > 10 ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+				$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", self::LOCK, (string) $since ) );
 				continue;
 			}
 
@@ -171,6 +178,16 @@ final class Held implements Service {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Releases the lock on the list.
+	 */
+	private static function unlock(): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- A lock row, never cached.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", self::LOCK ) );
 	}
 
 	/**
