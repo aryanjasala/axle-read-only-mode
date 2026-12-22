@@ -115,6 +115,8 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_held_limit` | filter | `( int $limit )`. How many comments are kept at most. Default 200 |
 | `axle_read_only_mode_held_retention_days` | filter | `( int $days )`. How long an unposted comment is kept. Default 30, at least 1 |
 | `axle_read_only_mode_held_lock_tries` | filter | `( int $tries )`. How many 50 ms waits a request makes for the held list's lock before it gives up and shows the plain freeze message. Default 40, at least 1 |
+| `axle_read_only_mode_held_sweep_interval` | filter | `( int $seconds )`. Time between sweeps that delete expired held comments and post the rest when the site is open. Default 86400, at least 60 |
+| `axle_read_only_mode_held_purged` | action | `( int $gone )`. Held comments past the retention period were deleted |
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
 | `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
