@@ -28,6 +28,7 @@ final class Held implements Service {
 	public const CRON   = 'axle_read_only_mode_replay_cron';
 	public const LOCK   = 'axle_read_only_mode_held_lock';
 	public const SWEEP  = 'axle_read_only_mode_held_sweep';
+	public const SITES  = 'axle_read_only_mode_held_sites';
 
 	/**
 	 * Saved freeze.
@@ -59,7 +60,8 @@ final class Held implements Service {
 	 */
 	public function register(): void {
 		add_action( 'axle_read_only_mode_ended', array( $this, 'on_ended' ), 30, 2 );
-		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_ended' ), 30, 2 );
+		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_network_ended' ), 30, 2 );
+		add_action( self::SITES, array( $this, 'run_sites' ) );
 		add_action( self::CRON, array( $this, 'run' ) );
 		add_action( self::SWEEP, array( $this, 'sweep' ) );
 		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'add_exporter' ) );
@@ -397,6 +399,34 @@ final class Held implements Service {
 		}
 
 		$this->schedule( 30 );
+	}
+
+	/**
+	 * A network freeze ended: every site gets its turn, from WP-Cron.
+	 *
+	 * @param array  $freeze   The freeze that ended.
+	 * @param string $ended_by How it ended.
+	 */
+	public function on_network_ended( $freeze = array(), $ended_by = 'user' ): void {
+		unset( $freeze );
+		if ( 'replaced' !== $ended_by ) {
+			NetworkEnd::schedule( self::SITES );
+		}
+	}
+
+	/**
+	 * WP-Cron event after a network freeze: a batch of sites schedules the replay of its own held comments.
+	 *
+	 * @param int $offset First site of the batch.
+	 */
+	public function run_sites( $offset = 0 ): void {
+		NetworkEnd::walk(
+			self::SITES,
+			(int) $offset,
+			function (): void {
+				$this->on_ended( array(), 'network' );
+			}
+		);
 	}
 
 	/**
