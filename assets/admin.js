@@ -188,7 +188,7 @@
 				event.preventDefault();
 				text.textContent = message;
 				confirmBox.hidden = false;
-				yes.focus();
+				no.focus();
 				if ( window.wp && window.wp.a11y ) {
 					window.wp.a11y.speak( message, 'assertive' );
 				}

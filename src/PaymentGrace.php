@@ -389,20 +389,44 @@ final class PaymentGrace {
 		}
 
 		// PayPal Payments puts the order ID in custom_id, on the payment or on each purchase unit.
+		// The ID alone is not proof: the body must also carry the PayPal order the shop saved on that order.
 		if ( '/paypal/v1/incoming' === $request->get_route() ) {
 			$resource = is_array( $body['resource'] ?? null ) ? $body['resource'] : array();
 			$ids      = array( $resource['custom_id'] ?? '' );
 			foreach ( (array) ( $resource['purchase_units'] ?? array() ) as $unit ) {
 				$ids[] = is_array( $unit ) ? ( $unit['custom_id'] ?? '' ) : '';
 			}
+			$paypal = self::paypal_order_ids( $resource );
 			foreach ( $ids as $id ) {
 				if ( is_scalar( $id ) && ctype_digit( (string) $id ) ) {
-					return (int) $id;
+					foreach ( $paypal as $paypal_id ) {
+						if ( self::meta_matches( (int) $id, '_ppcp_paypal_order_id', $paypal_id ) ) {
+							return (int) $id;
+						}
+					}
 				}
 			}
 		}
 
 		return 0;
+	}
+
+	/**
+	 * The PayPal order IDs a webhook resource names: its own ID and the related order.
+	 *
+	 * @param array $payload The webhook's resource.
+	 * @return string[]
+	 */
+	private static function paypal_order_ids( array $payload ): array {
+		$related = $payload['supplementary_data']['related_ids']['order_id'] ?? '';
+		$found   = array();
+		foreach ( array( $payload['id'] ?? '', $related ) as $id ) {
+			if ( is_string( $id ) && '' !== $id ) {
+				$found[] = $id;
+			}
+		}
+
+		return $found;
 	}
 
 	/**

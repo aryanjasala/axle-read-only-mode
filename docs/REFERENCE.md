@@ -114,6 +114,12 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_held_message` | filter | `( string $message )`. What a visitor reads when their comment was kept |
 | `axle_read_only_mode_held_limit` | filter | `( int $limit )`. How many comments are kept at most. Default 200 |
 | `axle_read_only_mode_held_retention_days` | filter | `( int $days )`. How long an unposted comment is kept. Default 30, at least 1 |
+| `axle_read_only_mode_held_lock_tries` | filter | `( int $tries )`. How many 50 ms waits a request makes for the held list's lock before it gives up and shows the plain freeze message. Default 40, at least 1 |
+| `axle_read_only_mode_held_sweep_interval` | filter | `( int $seconds )`. Time between sweeps that delete expired held comments and post the rest when the site is open. Default 86400, at least 60 |
+| `axle_read_only_mode_held_purged` | action | `( int $gone )`. Held comments past the retention period were deleted |
+| `axle_read_only_mode_held_keep_ip` | filter | `( bool $keep )`. Whether the visitor's IP address and browser are kept with a held comment and given to the posted one. Default true |
+| `axle_read_only_mode_held_max_length` | filter | `( int $max, string $field )`. The longest value a held comment may carry for comment_content, comment_author, comment_author_email or comment_author_url. A longer one is refused, as core refuses it. Default: the database column's length |
+| `axle_read_only_mode_network_end_batch` | filter | `( int $batch )`. Multisite: how many sites are visited per WP-Cron run after a network freeze ends, to post held comments and email the people waiting on each. Default 25, at least 1 |
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
 | `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
@@ -126,7 +132,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_waiting_added` | action | `( int $user_id )`. Someone asked to be emailed when the freeze ends |
 | `axle_read_only_mode_waiting_subject`, `axle_read_only_mode_waiting_body` | filter | `( string $text, int $user_id, array $freeze )`. The email sent to each person who asked |
 | `axle_read_only_mode_waiting_notified` | action | `( int[] $users, int $sent )`. After those emails were sent |
-| `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
+| `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent, the visitor's IP address and browser and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
 | `axle_read_only_mode_waiting` | User IDs of people who asked to be emailed when the freeze ends. Emptied when the emails go out |
 | `axle_read_only_mode_replay_cron` (WP-Cron event) | Posts the held comments about 30 seconds after a freeze ends, 25 at a time |
 | `axle_read_only_mode_durations` | filter | `( int[] $minutes )`. Lengths offered on Tools > Read-Only Mode. Default 30, 60, 120, 240, 480 and 0 |
@@ -300,7 +306,7 @@ A request gets through when all of these hold:
 | Stripe webhook (`?wc-api=wc_stripe`) | The payment intent in the event, matched to `_stripe_intent_id` |
 | WooPayments webhook (`/wc/v3/payments/webhook`) | The payment intent, matched to `_intent_id` |
 | WooPayments after the bank's check (admin-ajax `update_order_status`) | `order_id`, with `intent_id` matching the order's `_intent_id` |
-| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit |
+| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit, plus the PayPal order saved on that order |
 
 Returns from a payment page that use GET, such as Stripe's after 3-D Secure, never needed this: a freeze does not block GET requests. The provider's own handler still checks every request (signatures, nonces): the grace window only decides whether the freeze stands in its way.
 
@@ -434,7 +440,7 @@ $freezer->unfreeze();
 | `axle_read_only_mode_tally_since`, `axle_read_only_mode_tally_blocked`, `axle_read_only_mode_tally_allowed` | How many requests the current or last freeze blocked and let through, all of them, and which freeze the numbers belong to (`0` for the site's own, or the start of a network freeze) |
 | `axle_read_only_mode_history` | The last ten freezes, with the ID of the user who started each one and each one's `scope` |
 | `axle_read_only_mode_settings` | The allow-list and the email settings |
-| `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
+| `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent, the visitor's IP address and browser and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
 | `axle_read_only_mode_waiting` | User IDs of people who asked to be emailed when the freeze ends. Emptied when the emails go out |
 | `axle_read_only_mode_replay_cron` (WP-Cron event) | Posts the held comments about 30 seconds after a freeze ends, 25 at a time |
 | `axle_read_only_mode_plans` | The planned freezes: next start, length, scope, repeat days, lead, who planned it. Small, and loaded with every request so a plan starts on time |
