@@ -37,6 +37,13 @@ final class HeldTest extends TestCase {
 	 */
 	private string $comment_status = 'open';
 
+	/**
+	 * Cron hooks scheduled by the test.
+	 *
+	 * @var string[]
+	 */
+	private array $scheduled = array();
+
 	protected function setUp(): void {
 		parent::setUp();
 
@@ -77,7 +84,16 @@ final class HeldTest extends TestCase {
 				return false !== strpos( (string) $email, '@' ) ? $email : false;
 			}
 		);
+		$this->scheduled = array();
+		Functions\when( 'wp_next_scheduled' )->justReturn( false );
+		Functions\when( 'wp_schedule_single_event' )->alias(
+			function ( $time, $hook ) {
+				$this->scheduled[] = $hook;
+				return true;
+			}
+		);
 		Functions\when( 'wp_slash' )->returnArg();
+		Functions\when( 'wp_get_comment_fields_max_lengths' )->justReturn( array( 'comment_content' => 65525, 'comment_author' => 245, 'comment_author_email' => 100, 'comment_author_url' => 200 ) );
 		Functions\when( 'get_date_from_gmt' )->returnArg();
 		Functions\when( 'add_filter' )->justReturn( true );
 		Functions\when( 'remove_filter' )->justReturn( true );
@@ -281,13 +297,93 @@ final class HeldTest extends TestCase {
 		$this->assertSame( 0, $held->count() );
 	}
 
+	public function test_a_comment_held_while_a_batch_replays_is_not_lost(): void {
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+		// Another visitor's comment arrives in the middle of the replay.
+		Functions\when( 'wp_new_comment' )->alias(
+			function () {
+				$this->options[ Held::OPTION ][] = array(
+					'id'      => 'late',
+					'type'    => 'comment',
+					'time'    => time(),
+					'post'    => 12,
+					'content' => 'Late',
+				);
+				return 99;
+			}
+		);
+
+		$result = $held->replay();
+
+		$this->assertSame( 1, $result['posted'] );
+		$this->assertSame( 1, $result['left'] );
+		$this->assertSame( 'late', $this->options[ Held::OPTION ][0]['id'] );
+	}
+
+	public function test_a_comment_is_refused_when_the_list_is_locked(): void {
+		$held                       = $this->held();
+		$this->options[ Held::LOCK ] = (string) time();
+		Filters\expectApplied( 'axle_read_only_mode_held_lock_tries' )->andReturn( 1 );
+
+		$this->assertFalse( $held->capture( 'POST', '/wp-comments-post.php' ) );
+		$this->assertSame( 0, $held->count() );
+	}
+
+	public function test_a_lock_left_by_a_dead_request_is_taken_over(): void {
+		$held                       = $this->held();
+		$this->options[ Held::LOCK ] = (string) ( time() - 60 );
+
+		$this->assertTrue( $held->capture( 'POST', '/wp-comments-post.php' ) );
+		$this->assertArrayNotHasKey( Held::LOCK, $this->options );
+	}
+
+	public function test_the_visitors_address_and_browser_are_kept_and_replayed(): void {
+		$_SERVER['REMOTE_ADDR']     = '203.0.113.9';
+		$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 Test';
+		$held                       = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+
+		$held->replay();
+
+		$this->assertSame( '203.0.113.9', $this->posted[0]['comment_author_IP'] );
+		$this->assertSame( 'Mozilla/5.0 Test', $this->posted[0]['comment_agent'] );
+		unset( $_SERVER['REMOTE_ADDR'], $_SERVER['HTTP_USER_AGENT'] );
+	}
+
+	public function test_an_entry_without_an_address_replays_with_none_not_the_replayers(): void {
+		unset( $_SERVER['REMOTE_ADDR'] );
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+		$_SERVER['REMOTE_ADDR'] = '198.51.100.1';
+
+		$held->replay();
+
+		$this->assertSame( '', $this->posted[0]['comment_author_IP'] );
+		unset( $_SERVER['REMOTE_ADDR'] );
+	}
+
+	public function test_the_filter_stops_the_address_being_kept(): void {
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+		Filters\expectApplied( 'axle_read_only_mode_held_keep_ip' )->andReturn( false );
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+
+		$this->assertArrayNotHasKey( 'ip', $this->options[ Held::OPTION ][0] );
+		unset( $_SERVER['REMOTE_ADDR'] );
+	}
+
 	public function test_the_end_of_a_freeze_schedules_one_replay(): void {
 		$held = $this->held();
 		$held->capture( 'POST', '/wp-comments-post.php' );
-		Functions\when( 'wp_next_scheduled' )->justReturn( false );
-		Functions\expect( 'wp_schedule_single_event' )->once()->with( \Mockery::type( 'int' ), Held::CRON );
+		$this->scheduled = array();
 
 		$held->on_ended( array(), 'user' );
+
+		$this->assertSame( array( Held::CRON ), $this->scheduled );
 	}
 
 	public function test_the_cron_event_does_not_share_a_name_with_a_filter(): void {
@@ -299,8 +395,63 @@ final class HeldTest extends TestCase {
 	public function test_a_replaced_freeze_does_not_schedule_a_replay(): void {
 		$held = $this->held();
 		$held->capture( 'POST', '/wp-comments-post.php' );
-		Functions\expect( 'wp_schedule_single_event' )->never();
+		$this->scheduled = array();
 
 		$held->on_ended( array(), 'replaced' );
+
+		$this->assertSame( array(), $this->scheduled );
+	}
+
+	public function test_a_held_comment_schedules_the_sweep(): void {
+		$this->held()->capture( 'POST', '/wp-comments-post.php' );
+
+		$this->assertSame( array( Held::SWEEP ), $this->scheduled );
+	}
+
+	public function test_expired_entries_are_deleted_not_just_hidden(): void {
+		$held                      = $this->held();
+		$this->options[ Held::OPTION ] = array(
+			array( 'id' => 'old', 'type' => 'comment', 'time' => time() - 90 * DAY_IN_SECONDS, 'email' => 'a@example.com' ),
+			array( 'id' => 'new', 'type' => 'comment', 'time' => time() - 60, 'email' => 'b@example.com' ),
+		);
+		Actions\expectDone( 'axle_read_only_mode_held_purged' )->once()->with( 1 );
+
+		$this->assertSame( 1, $held->purge() );
+		$this->assertCount( 1, $this->options[ Held::OPTION ] );
+		$this->assertSame( 'new', $this->options[ Held::OPTION ][0]['id'] );
+	}
+
+	public function test_when_everything_expired_the_option_is_removed(): void {
+		$held                      = $this->held();
+		$this->options[ Held::OPTION ] = array(
+			array( 'id' => 'old', 'type' => 'comment', 'time' => time() - 90 * DAY_IN_SECONDS ),
+		);
+		$this->end_freeze();
+
+		$held->on_ended( array(), 'user' );
+
+		$this->assertArrayNotHasKey( Held::OPTION, $this->options );
+		$this->assertSame( array(), $this->scheduled );
+	}
+
+	public function test_the_sweep_replays_when_the_freeze_ended_without_the_hook(): void {
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+		$this->scheduled = array();
+
+		$held->sweep();
+
+		$this->assertSame( array( Held::CRON ), $this->scheduled );
+	}
+
+	public function test_the_sweep_comes_back_while_the_site_is_frozen(): void {
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->scheduled = array();
+
+		$held->sweep();
+
+		$this->assertSame( array( Held::SWEEP ), $this->scheduled );
 	}
 }

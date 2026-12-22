@@ -143,4 +143,34 @@ final class Request {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
 		return trim( wp_kses_data( wp_unslash( $_POST[ $key ] ) ) );
 	}
+
+	// phpcs:disable WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__REMOTE_ADDR__, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- Kept as core keeps them on a comment, for moderation and spam checks. Never used to allow or block anything.
+
+	/**
+	 * The address the request came from, cleaned the way core cleans it for a comment.
+	 *
+	 * @return string An empty string when it is missing.
+	 */
+	public static function client_ip(): string {
+		if ( ! isset( $_SERVER['REMOTE_ADDR'] ) || ! is_string( $_SERVER['REMOTE_ADDR'] ) ) {
+			return '';
+		}
+
+		return (string) preg_replace( '/[^0-9a-fA-F:., ]/', '', sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) );
+	}
+
+	/**
+	 * The browser's user agent, cut to the length a comment keeps.
+	 *
+	 * @return string An empty string when it is missing.
+	 */
+	public static function client_agent(): string {
+		if ( ! isset( $_SERVER['HTTP_USER_AGENT'] ) || ! is_string( $_SERVER['HTTP_USER_AGENT'] ) ) {
+			return '';
+		}
+
+		return substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ), 0, 254 );
+	}
+
+	// phpcs:enable
 }

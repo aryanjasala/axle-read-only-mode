@@ -67,7 +67,7 @@ final class SettingsView {
 					<th scope="row"><?php esc_html_e( 'Keep them', 'axle-read-only-mode' ); ?></th>
 					<td>
 						<label><input type="checkbox" name="hold[enabled]" value="1" aria-describedby="axle-rom-hold-help" <?php checked( $settings->hold() ); ?>> <?php esc_html_e( 'Save comments from visitors and post them when the freeze ends', 'axle-read-only-mode' ); ?></label>
-						<p class="description" id="axle-rom-hold-help"><?php esc_html_e( 'The visitor is told the comment is saved. Their name, email address and text are kept until the freeze ends, then posted as a normal comment under your moderation and spam rules, and removed from this list. Off by default: comments are refused, as before.', 'axle-read-only-mode' ); ?></p>
+						<p class="description" id="axle-rom-hold-help"><?php esc_html_e( 'The visitor is told the comment is saved. Their name, email address and text are kept until the freeze ends, then posted as a normal comment under your moderation and spam rules, and removed from this list. Captcha and anti-spam plugins that check a comment as it is sent do not run while it is kept, only when it is posted. Sites that ask people to sign in to comment keep nothing from guests. Off by default: comments are refused, as before.', 'axle-read-only-mode' ); ?></p>
 					</td>
 				</tr>
 			</table>
