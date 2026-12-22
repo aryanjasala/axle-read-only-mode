@@ -93,6 +93,7 @@ final class HeldTest extends TestCase {
 			}
 		);
 		Functions\when( 'wp_slash' )->returnArg();
+		Functions\when( 'wp_get_comment_fields_max_lengths' )->justReturn( array( 'comment_content' => 65525, 'comment_author' => 245, 'comment_author_email' => 100, 'comment_author_url' => 200 ) );
 		Functions\when( 'get_date_from_gmt' )->returnArg();
 		Functions\when( 'add_filter' )->justReturn( true );
 		Functions\when( 'remove_filter' )->justReturn( true );
