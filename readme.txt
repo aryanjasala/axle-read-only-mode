@@ -77,6 +77,10 @@ Every blocked attempt is listed: who tried, when, and what (a post save, an uplo
 
 Turn on "Save comments from visitors" in the Settings tab and a comment sent during a freeze is saved instead of refused. The visitor is told it is saved. A few seconds after the freeze ends it is posted as a normal comment, under your moderation and spam rules. A list on the screen shows what is waiting, with Post them now and Discard all, and `wp axle-read-only-mode held` does the same. Off by default. The name, email address and text are kept only until the comment is posted, discarded or 30 days pass, and the WordPress privacy tools export and erase them by email address.
 
+= What changed while the site was frozen? =
+
+When a freeze starts, the plugin counts the posts, comments, users and WooCommerce orders. When it ends, it counts again. Recent freezes on the Tools screen say "Nothing changed", or list what was added, removed or edited and which part of the freeze let it through (the allow-list, code, or shoppers already paying). `wp axle-read-only-mode proof` prints the same. Only counts are kept, never titles or content, and post meta and options are not scanned, so it stays quick on large sites. The `axle_read_only_mode_proof_enabled` filter turns it off.
+
 = Blocked people hear when it ends =
 
 A signed-in person whose save is refused sees an "Email me when the freeze ends" link on the refusal page. One click, and they get one email when the site is open again. Their user ID is kept until then, and nothing is sent to anyone who did not ask.
