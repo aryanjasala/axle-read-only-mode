@@ -118,6 +118,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_cf7_replayed` | action | `( string $status, array $entry )`. A kept entry was sent through its Contact Form 7 form: the form's own status (`mail_sent`, `mail_failed`, `spam`, `validation_failed`). Personal data: handle with care |
 | `axle_read_only_mode_held_message` | filter | `( string $message )`. What a visitor reads when their comment was kept |
 | `axle_read_only_mode_held_limit` | filter | `( int $limit )`. How many comments are kept at most. Default 200 |
+| `axle_read_only_mode_held_per_ip_limit` | filter | `( int $per_ip )`. How many comments one address may keep during a freeze, so one bot cannot fill the list. Signed-in people are not counted. Default 20, at least 1 |
 | `axle_read_only_mode_held_retention_days` | filter | `( int $days )`. How long an unposted comment is kept. Default 30, at least 1 |
 | `axle_read_only_mode_held_lock_tries` | filter | `( int $tries )`. How many 50 ms waits a request makes for the held list's lock before it gives up and shows the plain freeze message. Default 40, at least 1 |
 | `axle_read_only_mode_held_sweep_interval` | filter | `( int $seconds )`. Time between sweeps that delete expired held comments and post the rest when the site is open. Default 86400, at least 60 |
@@ -128,6 +129,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
 | `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
+| `axle_read_only_mode_replay_now_seconds` | filter | `( int $seconds )`. How long Post them now keeps posting batches before it stops and says how many are left. Default 20, at least 1 |
 | `axle_read_only_mode_replay_held` | filter | `( bool\|WP_Error\|null $done, array $entry )`. Replay a held submission of another type (a form plugin keeps its own with `hold()`). Return `true` when posted, `false` to drop it, a `WP_Error` to try again later, `null` to leave it to the built-in comment replay |
 | `axle_read_only_mode_replayed` | action | `( array $result )`. After a run of held submissions: `posted`, `failed`, `dropped`, `left` |
 | `axle_read_only_mode_replayed_comment` | action | `( int $comment_id, array $entry )`. A held comment was posted |
@@ -188,6 +190,11 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_tally_flush_seconds` | filter | `( int $seconds )`. With a persistent object cache, how often the counts move from the cache to the database. Default 60. Without one, every request adds to the count in the database at once |
 | `axle_read_only_mode_kept_edits_days` | filter | `( int $days )`. How long edits kept in the browser during a freeze are offered back. Default 7. Older copies are dropped without asking |
 | `axle_read_only_mode_history_size` | filter | `( int $size )`. Past freezes the history keeps. Default 10 |
+| `axle_read_only_mode_proof_enabled` | filter | `( bool $enabled )`. Whether the site is fingerprinted when a freeze starts and compared when it ends. Default true |
+| `axle_read_only_mode_proof_scan_modified` | filter | `( bool $scan )`. Whether the end of a freeze counts the posts and orders edited during it, one scan of the modified time. Turn it off on a site with millions of posts. Default true |
+| `axle_read_only_mode_proof_ignored_comment_types` | filter | `( string[] $types )`. Comment types freeze proof ignores, such as logs other plugins write. Default `action_log`, `order_note`, `webhook_delivery` |
+| `axle_read_only_mode_proof_size` | filter | `( int $size )`. How many past results are kept. Default: the history size, 10 |
+| `axle_read_only_mode_proof_ready` | action | `( array $result, array $state )`. A freeze ended and what changed during it was worked out: `start`, `end`, `clean`, `changes` (area => `added`, `removed`, `changed`), `allowed` (how it was let through => count) and `blocked` |
 | `axle_read_only_mode_capability` | filter | `( string $capability )`. Who may freeze and unfreeze. Default `manage_options` |
 | `axle_read_only_mode_logged_allowed` | filter | `( int $limit )`. Requests let through that the log keeps per freeze. Default 25, `0` for none |
 | `axle_read_only_mode_allow_limit` | filter | `( int $limit )`. Entries each part of the allow-list holds. Default 50 |
@@ -310,7 +317,7 @@ A request gets through when all of these hold:
 | Stripe webhook (`?wc-api=wc_stripe`) | The payment intent in the event, matched to `_stripe_intent_id` |
 | WooPayments webhook (`/wc/v3/payments/webhook`) | The payment intent, matched to `_intent_id` |
 | WooPayments after the bank's check (admin-ajax `update_order_status`) | `order_id`, with `intent_id` matching the order's `_intent_id` |
-| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit |
+| PayPal Payments webhook (`/paypal/v1/incoming`) | `custom_id`, on the payment or on a purchase unit, plus the PayPal order saved on that order |
 
 Returns from a payment page that use GET, such as Stripe's after 3-D Secure, never needed this: a freeze does not block GET requests. The provider's own handler still checks every request (signatures, nonces): the grace window only decides whether the freeze stands in its way.
 
@@ -397,6 +404,7 @@ wp axle-read-only-mode disallow <rest|path|ajax|user> <value> [--network]
 wp axle-read-only-mode allowed [--network] [--format=table|csv|json|count]
 wp axle-read-only-mode notify [--enable|--disable] [--to=<emails>] [--events=<list>] [--network]
 wp axle-read-only-mode health [--format=table|json]
+wp axle-read-only-mode proof [--format=table|csv|json|count]
 wp axle-read-only-mode held [list|replay|discard|enable|disable|enable-forms|disable-forms] [--id=<id>] [--format=table|csv|json|count]
 wp axle-read-only-mode waiting [--send|--clear]
 ```

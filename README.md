@@ -52,6 +52,7 @@ When you move a site to a new server, or replace the live database with one from
 - Multisite: freeze the whole network or chosen sites from Network Admin, while each site can still freeze itself. A network freeze shows as "frozen by the network" on every site
 - Email when a freeze starts, ends, ends by itself, is extended or a scheduled freeze starts. Off by default
 - Site Health check for a freeze that ran past its end time, has no end after 6 hours, or is forced by wp-config.php
+- Freeze proof: a fingerprint of posts, comments, users and orders is taken when a freeze starts and compared when it ends. Recent freezes say "Nothing changed", or list what was added, removed or edited and which part of the freeze let it through. Counts only, no titles, and no scan of meta or options
 - Blocked attempts listed (who, when, what), and the last ten freezes kept
 - Logging in always works, so an admin can always unfreeze
 

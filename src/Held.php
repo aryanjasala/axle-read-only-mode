@@ -275,12 +275,14 @@ final class Held implements Service {
 			return false;
 		}
 
-		$content = Request::posted( 'comment' );
+		$user_id = get_current_user_id();
+		// Someone who may post HTML, and who sent core's own proof for it, keeps it: replay filters it for no one else but them.
+		$unfiltered = $user_id && current_user_can( 'unfiltered_html' ) && wp_verify_nonce( Request::posted_raw( '_wp_unfiltered_html_comment' ), 'unfiltered-html-comment' );
+		$content    = $unfiltered ? Request::posted_raw( 'comment' ) : Request::posted( 'comment' );
 		if ( '' === $content ) {
 			return false;
 		}
 
-		$user_id = get_current_user_id();
 		// A site that asks people to sign in refuses a comment from a guest, so it is not kept to be posted as one later.
 		if ( ! $user_id && get_option( 'comment_registration' ) ) {
 			return false;
@@ -299,6 +301,9 @@ final class Held implements Service {
 			'content' => $content,
 			'parent'  => $parent,
 		);
+		if ( $unfiltered ) {
+			$entry['unfiltered'] = true;
+		}
 
 		/**
 		 * Filters whether the visitor's IP address and browser are kept with a held comment, so the posted comment shows them and spam checks judge them.
@@ -317,9 +322,9 @@ final class Held implements Service {
 			$entry['email']  = (string) $user->user_email;
 			$entry['url']    = (string) $user->user_url;
 		} else {
-			$entry['author'] = sanitize_text_field( Request::posted( 'author' ) );
-			$entry['email']  = sanitize_email( Request::posted( 'email' ) );
-			$entry['url']    = esc_url_raw( Request::posted( 'url' ) );
+			$entry['author'] = sanitize_text_field( Request::posted_raw( 'author' ) );
+			$entry['email']  = sanitize_email( Request::posted_raw( 'email' ) );
+			$entry['url']    = esc_url_raw( Request::posted_raw( 'url' ) );
 
 			// The site asks for a name and a valid email: do not keep one that would be refused later.
 			if ( get_option( 'require_name_email' ) && ( '' === $entry['author'] || ! is_email( $entry['email'] ) ) ) {
@@ -397,13 +402,23 @@ final class Held implements Service {
 		 */
 		$limit = max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) );
 
+		/**
+		 * Filters how many submissions one address may keep during one freeze, so one bot cannot fill the list.
+		 *
+		 * Signed-in people and entries without an address are not counted.
+		 *
+		 * @param int $per_ip Default 20. At least 1.
+		 */
+		$per_ip = max( 1, (int) apply_filters( 'axle_read_only_mode_held_per_ip_limit', 20 ) );
+		$from   = empty( $entry['user'] ) ? (string) ( $entry['ip'] ?? '' ) : '';
+
 		$entry['hash'] = $hash;
 		$entry['id']   = substr( $hash, 0, 12 ) . dechex( $entry['time'] );
 		$kept          = false;
 		$added         = false;
 
 		$locked = $this->change(
-			static function ( array $all ) use ( $entry, $hash, $limit, &$kept, &$added ): ?array {
+			static function ( array $all ) use ( $entry, $hash, $limit, $per_ip, $from, &$kept, &$added ): ?array {
 				// Pressing the button twice keeps one.
 				foreach ( $all as $held ) {
 					if ( ( $held['hash'] ?? '' ) === $hash ) {
@@ -415,6 +430,18 @@ final class Held implements Service {
 
 				if ( count( $all ) >= $limit ) {
 					return null;
+				}
+
+				if ( '' !== $from ) {
+					$mine = 0;
+					foreach ( $all as $held ) {
+						if ( empty( $held['user'] ) && ( $held['ip'] ?? '' ) === $from ) {
+							++$mine;
+						}
+					}
+					if ( $mine >= $per_ip ) {
+						return null;
+					}
 				}
 
 				$all[] = $entry;
@@ -771,7 +798,15 @@ final class Held implements Service {
 
 		// Many comments from one place would trip the flood check, which only guards against live floods.
 		add_filter( 'wp_is_comment_flood', '__return_false', 99 );
+		// A comment its author could post with HTML, as core takes it from them.
+		$unfiltered = ! empty( $entry['unfiltered'] ) && (int) ( $entry['user'] ?? 0 ) && user_can( (int) $entry['user'], 'unfiltered_html' );
+		if ( $unfiltered ) {
+			kses_remove_filters();
+		}
 		$id = wp_new_comment( wp_slash( $data ), true );
+		if ( $unfiltered ) {
+			kses_init();
+		}
 		remove_filter( 'wp_is_comment_flood', '__return_false', 99 );
 
 		if ( is_wp_error( $id ) ) {

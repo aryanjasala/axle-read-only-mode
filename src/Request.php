@@ -135,13 +135,25 @@ final class Request {
 	 * @return string An empty string when it is missing or not a string.
 	 */
 	public static function posted( string $key ): string {
+		return trim( wp_kses_data( self::posted_raw( $key ) ) );
+	}
+
+	/**
+	 * A posted value as it was typed, for a field that is cleaned by the caller (a name, an address) or by core later.
+	 *
+	 * Never printed as it is. Held comments are saved here and shown escaped.
+	 *
+	 * @param string $key Field name.
+	 * @return string An empty string when it is missing or not a string.
+	 */
+	public static function posted_raw( string $key ): string {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
 		if ( ! isset( $_POST[ $key ] ) || ! is_string( $_POST[ $key ] ) ) {
 			return '';
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved for later, not acted on, see the method comment.
-		return trim( wp_kses_data( wp_unslash( $_POST[ $key ] ) ) );
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Saved for later, not acted on, see the method comment. Cleaned by the caller.
+		return trim( wp_unslash( $_POST[ $key ] ) );
 	}
 
 	// phpcs:disable WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__REMOTE_ADDR__, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- Kept as core keeps them on a comment, for moderation and spam checks. Never used to allow or block anything.

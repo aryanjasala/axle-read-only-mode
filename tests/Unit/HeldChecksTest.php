@@ -111,6 +111,7 @@ final class HeldChecksTest extends TestCase {
 				);
 			}
 		);
+		Functions\when( 'current_user_can' )->justReturn( false );
 		Functions\when( 'sanitize_text_field' )->alias( 'trim' );
 		Functions\when( 'sanitize_email' )->returnArg();
 		Functions\when( 'esc_url_raw' )->returnArg();

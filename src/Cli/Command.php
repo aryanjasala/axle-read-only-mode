@@ -18,6 +18,7 @@ use AryanX\Axle\ReadOnlyMode\Network;
 use AryanX\Axle\ReadOnlyMode\Notifier;
 use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Planner;
+use AryanX\Axle\ReadOnlyMode\Proof;
 use AryanX\Axle\ReadOnlyMode\Scopes;
 use AryanX\Axle\ReadOnlyMode\Settings;
 use AryanX\Axle\ReadOnlyMode\State;
@@ -1116,6 +1117,51 @@ final class Command {
 		);
 
 		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'id', 'time', 'type', 'post', 'author', 'content' ) );
+	}
+
+	/**
+	 * Shows what changed on the site during each recent freeze.
+	 *
+	 * A fingerprint of posts, comments, users and orders is taken when a freeze
+	 * starts and compared when it ends. Only counts are kept. Freezes that
+	 * started before the proof existed, or on a site that turned it off with
+	 * the `axle_read_only_mode_proof_enabled` filter, have none.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : table, json, csv or count.
+	 * ---
+	 * default: table
+	 * ---
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-read-only-mode proof
+	 *     wp axle-read-only-mode proof --format=json
+	 *
+	 * @param array $args       Positional arguments.
+	 * @param array $assoc_args Named arguments.
+	 */
+	public function proof( array $args, array $assoc_args ): void {
+		unset( $args );
+
+		$rows = array();
+		foreach ( Proof::all() as $result ) {
+			$rows[] = array(
+				'started'     => gmdate( 'Y-m-d H:i:s', (int) $result['start'] ),
+				'ended'       => gmdate( 'Y-m-d H:i:s', (int) $result['end'] ),
+				'changed'     => Proof::sentence( $result ),
+				'let_through' => Proof::allowed_sentence( $result ),
+			);
+		}
+
+		if ( ! $rows && 'table' === ( $assoc_args['format'] ?? 'table' ) ) {
+			\WP_CLI::line( 'No freeze has been compared yet.' );
+			return;
+		}
+
+		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'started', 'ended', 'changed', 'let_through' ) );
 	}
 
 	/**
