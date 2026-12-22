@@ -118,6 +118,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_held_sweep_interval` | filter | `( int $seconds )`. Time between sweeps that delete expired held comments and post the rest when the site is open. Default 86400, at least 60 |
 | `axle_read_only_mode_held_purged` | action | `( int $gone )`. Held comments past the retention period were deleted |
 | `axle_read_only_mode_held_keep_ip` | filter | `( bool $keep )`. Whether the visitor's IP address and browser are kept with a held comment and given to the posted one. Default true |
+| `axle_read_only_mode_held_max_length` | filter | `( int $max, string $field )`. The longest value a held comment may carry for comment_content, comment_author, comment_author_email or comment_author_url. A longer one is refused, as core refuses it. Default: the database column's length |
 | `axle_read_only_mode_network_end_batch` | filter | `( int $batch )`. Multisite: how many sites are visited per WP-Cron run after a network freeze ends, to post held comments and email the people waiting on each. Default 25, at least 1 |
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
