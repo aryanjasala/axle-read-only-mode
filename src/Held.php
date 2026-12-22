@@ -251,6 +251,16 @@ final class Held implements Service {
 			'parent'  => absint( Request::posted( 'comment_parent' ) ),
 		);
 
+		/**
+		 * Filters whether the visitor's IP address and browser are kept with a held comment, so the posted comment shows them and spam checks judge them.
+		 *
+		 * @param bool $keep Default true.
+		 */
+		if ( apply_filters( 'axle_read_only_mode_held_keep_ip', true ) ) {
+			$entry['ip']    = Request::client_ip();
+			$entry['agent'] = Request::client_agent();
+		}
+
 		if ( $user_id ) {
 			$user = wp_get_current_user();
 
@@ -651,6 +661,9 @@ final class Held implements Service {
 			'comment_parent'       => (int) ( $entry['parent'] ?? 0 ),
 			'comment_type'         => 'comment',
 			'user_id'              => (int) ( $entry['user'] ?? 0 ),
+			// Empty, not the replayer's, when it was not kept: core would otherwise fill in the address that ran the cron.
+			'comment_author_IP'    => (string) ( $entry['ip'] ?? '' ),
+			'comment_agent'        => (string) ( $entry['agent'] ?? '' ),
 			'comment_date_gmt'     => $gmt,
 			'comment_date'         => get_date_from_gmt( $gmt ),
 		);
@@ -736,6 +749,14 @@ final class Held implements Service {
 						'name'  => __( 'Comment', 'axle-read-only-mode' ),
 						'value' => (string) ( $entry['content'] ?? '' ),
 					),
+					array(
+						'name'  => __( 'IP address', 'axle-read-only-mode' ),
+						'value' => (string) ( $entry['ip'] ?? '' ),
+					),
+					array(
+						'name'  => __( 'Browser', 'axle-read-only-mode' ),
+						'value' => (string) ( $entry['agent'] ?? '' ),
+					),
 				),
 			);
 		}
@@ -799,7 +820,7 @@ final class Held implements Service {
 
 		wp_add_privacy_policy_content(
 			__( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
-			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address and website until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
+			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address, website, IP address and browser until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
 		);
 	}
 }
