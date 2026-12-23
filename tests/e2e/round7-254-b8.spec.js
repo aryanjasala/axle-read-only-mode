@@ -38,7 +38,7 @@ test.describe( 'Held comments screen', () => {
 		hold( postId, 30 );
 		await page.goto( PAGE );
 		await page.getByRole( 'button', { name: 'Post them now' } ).click();
-		await expect( page.locator( '.notice' ) ).toContainText( 'Held comments were posted' );
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Held comments were posted' );
 		expect( wp( 'comment', 'list', `--post_id=${ postId }`, '--format=count' ) ).toBe( '30' );
 		expect( wp( 'axle-read-only-mode', 'held', 'list', '--format=count' ) ).toBe( '0' );
 	} );
