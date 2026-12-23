@@ -123,6 +123,7 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
 | `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
+| `axle_read_only_mode_replay_now_seconds` | filter | `( int $seconds )`. How long Post them now keeps posting batches before it stops and says how many are left. Default 20, at least 1 |
 | `axle_read_only_mode_replay_held` | filter | `( bool\|WP_Error\|null $done, array $entry )`. Replay a held submission of another type (a form plugin keeps its own with `hold()`). Return `true` when posted, `false` to drop it, a `WP_Error` to try again later, `null` to leave it to the built-in comment replay |
 | `axle_read_only_mode_replayed` | action | `( array $result )`. After a run of held submissions: `posted`, `failed`, `dropped`, `left` |
 | `axle_read_only_mode_replayed_comment` | action | `( int $comment_id, array $entry )`. A held comment was posted |
