@@ -84,6 +84,45 @@ final class Held implements Service {
 	}
 
 	/**
+	 * Whether form entries (Contact Form 7) sent during a freeze are kept and sent when it ends.
+	 *
+	 * @return bool
+	 */
+	public function forms_enabled(): bool {
+		/**
+		 * Filters whether form entries sent during a freeze are kept and sent when it ends.
+		 *
+		 * @param bool $enabled Default: the "Form entries" setting, off until someone turns it on.
+		 */
+		return (bool) apply_filters( 'axle_read_only_mode_hold_forms', $this->settings->forms() );
+	}
+
+	/**
+	 * Keeps the form entry a refused REST request carries, if an adapter knows its form.
+	 *
+	 * @param \WP_REST_Request $request The refused request.
+	 * @return array|null What the form's own script should be told, or null to refuse as usual.
+	 */
+	public function capture_rest( $request ): ?array {
+		if ( ! $this->forms_enabled() ) {
+			return null;
+		}
+
+		/**
+		 * Filters the answer for a form entry kept from a refused REST request.
+		 *
+		 * An adapter for a form plugin calls `hold()` with the entry and returns what the plugin's
+		 * script expects as the answer. Return null to refuse the request as usual.
+		 *
+		 * @param array|null       $response The answer, null until an adapter keeps the entry.
+		 * @param \WP_REST_Request $request  The refused request.
+		 */
+		$response = apply_filters( 'axle_read_only_mode_capture_rest', null, $request );
+
+		return is_array( $response ) ? $response : null;
+	}
+
+	/**
 	 * Held submissions, newest last. Entries past the retention period are dropped.
 	 *
 	 * @return array[]
@@ -847,6 +886,10 @@ final class Held implements Service {
 						'value' => (string) ( $entry['content'] ?? '' ),
 					),
 					array(
+						'name'  => __( 'Form fields', 'axle-read-only-mode' ),
+						'value' => self::field_text( $entry ),
+					),
+					array(
 						'name'  => __( 'IP address', 'axle-read-only-mode' ),
 						'value' => (string) ( $entry['ip'] ?? '' ),
 					),
@@ -904,7 +947,39 @@ final class Held implements Service {
 	 * @return bool
 	 */
 	private static function is_from( array $entry, string $email ): bool {
-		return '' !== $email && 0 === strcasecmp( (string) ( $entry['email'] ?? '' ), $email );
+		if ( '' === $email ) {
+			return false;
+		}
+
+		if ( 0 === strcasecmp( (string) ( $entry['email'] ?? '' ), $email ) ) {
+			return true;
+		}
+
+		// A form entry can carry the address in any field.
+		foreach ( (array) ( $entry['data'] ?? array() ) as $value ) {
+			if ( is_string( $value ) && 0 === strcasecmp( trim( $value ), $email ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * What was typed in a form entry, as lines of name and value, for the export. Empty for a comment.
+	 *
+	 * @param array $entry The submission.
+	 * @return string
+	 */
+	private static function field_text( array $entry ): string {
+		$lines = array();
+		foreach ( (array) ( $entry['data'] ?? array() ) as $name => $value ) {
+			if ( '_' !== substr( (string) $name, 0, 1 ) ) {
+				$lines[] = $name . ': ' . ( is_array( $value ) ? implode( ', ', $value ) : (string) $value );
+			}
+		}
+
+		return implode( "\n", $lines );
 	}
 
 	/**
@@ -918,6 +993,7 @@ final class Held implements Service {
 		wp_add_privacy_policy_content(
 			__( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
 			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address, website, IP address and browser until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
+			. '<p>' . esc_html__( 'When "Form entries" is on, a Contact Form 7 entry sent while the site is frozen is kept with every field the visitor typed, their IP address and browser, until the freeze ends. It is then sent through the form as normal and the saved copy is removed. An entry that is never sent is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
 		);
 	}
 }

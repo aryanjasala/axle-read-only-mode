@@ -30,6 +30,7 @@ final class Settings {
 			'events'     => array( 'started', 'ended', 'expired' ),
 		),
 		'hold'   => false,
+		'forms'  => false,
 	);
 
 	/**
@@ -60,7 +61,7 @@ final class Settings {
 	/**
 	 * Saved settings merged with defaults.
 	 *
-	 * @return array{allow: array{rest: string[], paths: string[], ajax: string[], users: int[]}, notify: array{enabled: bool, recipients: string[], events: string[]}, hold: bool}
+	 * @return array{allow: array{rest: string[], paths: string[], ajax: string[], users: int[]}, notify: array{enabled: bool, recipients: string[], events: string[]}, hold: bool, forms: bool}
 	 */
 	public function all(): array {
 		$saved  = $this->store->get( array() );
@@ -70,6 +71,7 @@ final class Settings {
 
 		$merged = array(
 			'hold'   => ! empty( $saved['hold'] ),
+			'forms'  => ! empty( $saved['forms'] ),
 			'allow'  => array(),
 			'notify' => array(
 				'enabled'    => ! empty( $notify['enabled'] ),
@@ -124,6 +126,34 @@ final class Settings {
 		 * @param bool $network Whether these are the network's settings.
 		 */
 		do_action( 'axle_read_only_mode_hold_setting_saved', $hold, $this->is_network() );
+	}
+
+	/**
+	 * Whether form entries (Contact Form 7) sent during a freeze are kept and sent when it ends.
+	 *
+	 * @return bool
+	 */
+	public function forms(): bool {
+		return $this->all()['forms'];
+	}
+
+	/**
+	 * Turns keeping form entries during a freeze on or off.
+	 *
+	 * @param bool $forms Whether to keep them.
+	 */
+	public function save_forms( bool $forms ): void {
+		$all          = $this->all();
+		$all['forms'] = $forms;
+		$this->store->set( $all );
+
+		/**
+		 * Fires after "keep form entries sent during a freeze" is turned on or off.
+		 *
+		 * @param bool $forms   Whether they are kept.
+		 * @param bool $network Whether these are the network's settings.
+		 */
+		do_action( 'axle_read_only_mode_forms_setting_saved', $forms, $this->is_network() );
 	}
 
 	/**
