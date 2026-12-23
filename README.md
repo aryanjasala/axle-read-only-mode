@@ -16,7 +16,7 @@
   <a href="https://github.com/aryanjasala/axle-read-only-mode/actions/workflows/plugin-check.yml"><img src="https://github.com/aryanjasala/axle-read-only-mode/actions/workflows/plugin-check.yml/badge.svg" alt="Plugin Check"></a>
 </p>
 
-<p align="center">Read-only mode for migrations and deploys. Visitors still see the site, but nothing can be saved, so no edit, order or comment gets lost in the switch.</p>
+<p align="center">Moving or deploying a site? Make it read-only: visitors still browse, while edits, new orders and comments are stopped until you are done.</p>
 
 <p align="center">
   <img src=".github/media/demo.gif" alt="Freezing the site, the read-only editor, a visitor comment refused, then unfreezing" width="880">
@@ -40,7 +40,7 @@ When you move a site to a new server, or replace the live database with one from
 - Freeze part of the site: Everything (the default), Content only (settings, plugins, themes and updates keep working) or Settings and code only (editors and visitors keep working)
 - wp-admin still opens, but saves, uploads, settings and plugin changes are refused
 - Block editor disables Save and Publish and says why, including for people who already have it open
-- REST and XML-RPC writes get `423 Locked`. Reads still work
+- REST writes get `423 Locked` and reads still work. XML-RPC is turned off, so signed-in reads fail there too (a settings and code freeze keeps it)
 - Visitors posting comments, forms, checkouts or sign-ups get a `503` with `Retry-After` and your own message
 - Comments kept, then posted: turn on "Save comments from visitors" in Settings and a comment sent during a freeze is saved, the visitor is told so, and it is posted as a normal comment (moderation and spam checks apply) shortly after the freeze ends. Sites that ask people to sign in keep nothing from guests, and a reply to a comment that is gone is dropped. Captcha plugins run when it is posted, not when it is sent. A list on the screen shows what is waiting, with Post them now and Discard all
 - Contact Form 7 and Gravity Forms entries kept: turn on "Form entries" in Settings and an entry sent during a freeze is saved, the form shows it as sent, and it goes through the form as normal (its mail and saved entries run) when the freeze ends. Every field is kept until then. Forms with a file upload are refused as before, and so are Gravity Forms forms sent with AJAX or with a password, payment, captcha, post or page field. Captcha and spam checks run when it is sent on, not when it was typed
@@ -54,7 +54,7 @@ When you move a site to a new server, or replace the live database with one from
 - Site Health check for a freeze that ran past its end time, has no end after 6 hours, or is forced by wp-config.php
 - Freeze proof: a fingerprint of posts, comments, users and orders is taken when a freeze starts and compared when it ends. Recent freezes say "Nothing changed", or list what was added, removed or edited and which part of the freeze let it through. Counts only, no titles, and no scan of meta or options
 - Blocked attempts listed (who, when, what), and the last ten freezes kept
-- Logging in always works, so an admin can always unfreeze
+- wp-login.php is never blocked, so an admin can unfreeze from there. A freeze forced with `AXLE_READ_ONLY_MODE` in wp-config.php ends when the constant is removed
 
 ## Install
 
@@ -160,7 +160,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | | Plugin | What it does |
 | --- | --- | --- |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-page-template-usage/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Page Template Usage](https://github.com/aryanjasala/axle-page-template-usage) | See which template every page uses, and fix the pages on a missing template |
-| <img src="https://raw.githubusercontent.com/aryanjasala/axle-staging-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Staging Guard](https://github.com/aryanjasala/axle-staging-guard) | Stops staging copies from emailing real people, calling live APIs or getting indexed |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-staging-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Staging Guard](https://github.com/aryanjasala/axle-staging-guard) | Stops staging copies from emailing real people or getting indexed, and can block live API calls |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-category-tag-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Category & Tag Trash](https://github.com/aryanjasala/axle-category-tag-trash) | A trash for categories, tags and custom terms, with undo and full restore |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-block-restore/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Block Restore](https://github.com/aryanjasala/axle-block-restore) | Restore a single block from an old revision, not the whole post |
 | <img src="https://raw.githubusercontent.com/aryanjasala/activity-log-with-undo/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Activity Log with Undo](https://github.com/aryanjasala/activity-log-with-undo) | An activity log where every change you can reverse has an Undo button |
