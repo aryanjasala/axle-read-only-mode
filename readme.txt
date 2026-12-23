@@ -210,7 +210,7 @@ No. On WordPress 6.9 and later the plugin registers abilities that only read: th
 
 = Does it keep what visitors send during a freeze? =
 
-Comments, when you turn on "Save comments from visitors" in Settings, and Contact Form 7 entries, when you turn on "Form entries". Both are off until you do. They are posted or sent when the freeze ends. Other forms are still refused with your message, and a form plugin can keep its own with `axle_read_only_mode_capture_rest` and `axle_read_only_mode_replay_held`. Checkouts cannot be replayed safely by this plugin, so they are listed in the blocked list instead. Entries are kept as they were typed, with the visitor's IP address and browser, for 30 days at most. The WordPress privacy tools export and erase them by email address.
+Comments, when you turn on "Save comments from visitors" in Settings, and Contact Form 7 and Gravity Forms entries, when you turn on "Form entries". Both are off until you do. They are posted or sent when the freeze ends. A Gravity Forms form is kept only when it is sent without AJAX and has no password, payment, upload, captcha, post or page field. Other forms are still refused with your message, and a form plugin can keep its own with `axle_read_only_mode_capture_rest` or `axle_read_only_mode_capture_post`, and `axle_read_only_mode_replay_held`. Checkouts cannot be replayed safely by this plugin, so they are listed in the blocked list instead. Entries are kept as they were typed, with the visitor's IP address and browser, for 30 days at most. The WordPress privacy tools export and erase them by email address.
 
 = Does it send email? =
 
