@@ -1,6 +1,6 @@
 === Axle Read-Only Mode ===
 Contributors: aryanjasala
-Tags: maintenance, migration, read only, deploy, freeze
+Tags: maintenance mode, migration, read only, content freeze, deploy
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
@@ -8,7 +8,7 @@ Stable tag: 3.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Read-only mode for migrations and deploys. Visitors still see the site; nothing can be saved, so no edits, orders or comments get lost.
+Moving or deploying a site? Make it read-only: visitors still browse, while edits, new orders and comments are stopped until you are done.
 
 == Description ==
 
@@ -18,11 +18,11 @@ Maintenance mode hides the whole site from visitors. Axle Read-Only Mode keeps t
 
 * **Editors** can open and read everything in wp-admin, but cannot save. The block editor disables Save and Publish and shows why. People who already have the editor open are locked within a minute, through the WordPress heartbeat, keep what they typed, and are unlocked again, with their changes saved, when the freeze ends.
 * **Admin actions** that change data are refused: saving settings, uploading media, installing or updating plugins, trashing posts. Automatic updates are paused.
-* **The REST API and XML-RPC** refuse anything that writes, with HTTP status 423. Reading still works.
+* **The REST API** refuses anything that writes, with HTTP status 423, and reading still works. **XML-RPC** is turned off, so apps that sign in through it cannot read either. A settings and code freeze keeps XML-RPC on, without the methods that change settings or accounts.
 * **Visitor submissions** (optional, on by default): comments, sign-ups, contact forms, checkouts and any other form post get a "back soon" page with HTTP 503 and a Retry-After header, which search engines understand.
 * **Scheduled tasks** (optional, on by default) are held back and run when the freeze ends.
 
-Logging in always works, so an admin can always unfreeze.
+You can still log in at wp-login.php, so an admin can unfreeze from there. A login form elsewhere on the site is a front-end post and can be refused. A freeze set with `AXLE_READ_ONLY_MODE` in wp-config.php cannot be lifted on screen: remove the constant.
 
 Free and open source under the GPL. No pro version, no upsells, no ads in wp-admin, no tracking. And it stays that way.
 
@@ -63,7 +63,7 @@ Without Smoke Test the option is greyed out, with a line saying why. Nothing els
 
 A freeze has a scope:
 
-* **Everything** (the default): nothing can be saved.
+* **Everything** (the default): content, settings, plugins, themes and updates are all frozen.
 * **Content only**: posts, pages, media, comments, terms, menus, orders and form entries cannot be saved. Settings, plugins, themes and updates keep working, so a deploy can go on during a content migration or a launch-day content lock.
 * **Settings and code only**: options, plugins, themes, updates and user accounts cannot be changed. Editors, commenters and customers keep working, so a code deploy or a content migration cannot drift from its configuration.
 
@@ -152,13 +152,33 @@ Or freeze from wp-config.php while files are being swapped:
 
 == Frequently Asked Questions ==
 
-= How is this different from a maintenance mode plugin? =
+= Can I make WordPress read-only? =
 
-Maintenance mode shows visitors a placeholder page instead of the site. Axle Read-Only Mode keeps the site fully visible and only stops changes. Use it when the site has to stay online during the move.
+Yes. Turn on a freeze under Tools > Read-Only Mode, or run `wp axle-read-only-mode on`. Visitors still see the site. Saving in wp-admin, the block editor, the REST API and XML-RPC is refused, and by default so are comments, sign-ups, checkouts and other front-end form posts. Logging in at wp-login.php still works; login forms elsewhere on the site are front-end posts and can be refused.
+
+= Does it stop WordPress from writing to the database at all? =
+
+No. It stops people and requests from changing content and settings, but it is not a database lock. Logins, the plugin's own log, people and requests you let through, payments already under way, WP-CLI and code running on the server can still write. If you need a database that cannot be written to, set that at the database server.
+
+= How do I move to a new host without losing orders, comments or edits? =
+
+Freeze the old site before you take the final copy, move it, then point the domain at the new server. WooCommerce payments that had already started can still finish in the first 10 minutes, so wait that long before the final copy, and compare orders before you switch off the old server. The copy carries the freeze with it, so end it on the new server. The blocked list shows what was refused, but it is capped (100 entries, 10 from logged-out visitors, by default).
+
+= Can I freeze a whole multisite network? =
+
+Yes. Go to Network Admin > Settings > Read-Only Mode and choose the whole network or selected sites, or use `wp axle-read-only-mode on --network`. The plugin enforces the freeze, so it has to be active on a site. Network-activate it so the freeze reaches every site.
+
+= Can I change the message people see? =
+
+Yes. Write your own visitor message on the freeze screen, for example "We are moving servers. Back by 3 pm." Visitors get it when a comment or form is refused.
+
+= Is it the same as maintenance mode? =
+
+No. Maintenance mode swaps the site for a holding page. A freeze keeps your pages visible and stops changes. It does not give you a private copy to redesign on; for that you need a staging site. Use a freeze when the site has to stay online during a move.
 
 = Does it stop every plugin's forms? =
 
-It stops every form that posts to the site from the front end, every REST API write and every admin-ajax request that is not on the read-only list. A form that sends data straight to an outside service is not affected.
+While visitor submissions are blocked (the default), it stops forms that post to the site from the front end, REST API writes and admin-ajax requests that are not on the read-only list. A form that sends data straight to an outside service is not affected.
 
 = A read-only screen of my plugin stopped working during the freeze. =
 
@@ -175,10 +195,6 @@ Yes. Tick "Let me keep editing" when you freeze, add the person under "Users who
 = Can a site on my network unfreeze itself during a network freeze? =
 
 No. A network freeze overrides the site. Only a network admin can end it, from Network Admin or with `wp axle-read-only-mode off --network`. The site's own freeze is separate: the site is frozen while either one is running.
-
-= Does a network freeze reach sites where the plugin is not active? =
-
-No. The plugin enforces the freeze, so it has to be active on the site. Network-activate it so every site is covered.
 
 = What does "Content only" leave open? =
 
