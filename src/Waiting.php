@@ -22,6 +22,7 @@ final class Waiting implements Service {
 
 	public const OPTION = 'axle_read_only_mode_waiting';
 	public const ACTION = 'axle_read_only_mode_wait';
+	public const SITES  = 'axle_read_only_mode_waiting_sites';
 
 	/**
 	 * Saved freeze.
@@ -45,7 +46,8 @@ final class Waiting implements Service {
 	public function register(): void {
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'handle' ) );
 		add_action( 'axle_read_only_mode_ended', array( $this, 'on_ended' ), 20, 2 );
-		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_ended' ), 20, 2 );
+		add_action( 'axle_read_only_mode_network_ended', array( $this, 'on_network_ended' ), 20, 2 );
+		add_action( self::SITES, array( $this, 'run_sites' ) );
 		add_action( 'deleted_user', array( $this, 'on_user_deleted' ) );
 		add_filter( 'wp_privacy_personal_data_exporters', array( $this, 'add_exporter' ) );
 		add_filter( 'wp_privacy_personal_data_erasers', array( $this, 'add_eraser' ) );
@@ -227,6 +229,34 @@ final class Waiting implements Service {
 		}
 
 		$this->notify( (array) $freeze );
+	}
+
+	/**
+	 * A network freeze ended: every site emails its own waiting list, from WP-Cron.
+	 *
+	 * @param array  $freeze   The freeze that ended.
+	 * @param string $ended_by How it ended.
+	 */
+	public function on_network_ended( $freeze = array(), $ended_by = 'user' ): void {
+		unset( $freeze );
+		if ( 'replaced' !== $ended_by ) {
+			NetworkEnd::schedule( self::SITES );
+		}
+	}
+
+	/**
+	 * WP-Cron event after a network freeze: a batch of sites emails the people waiting on each.
+	 *
+	 * @param int $offset First site of the batch.
+	 */
+	public function run_sites( $offset = 0 ): void {
+		NetworkEnd::walk(
+			self::SITES,
+			(int) $offset,
+			function (): void {
+				$this->on_ended( array(), 'network' );
+			}
+		);
 	}
 
 	/**

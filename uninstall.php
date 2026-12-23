@@ -23,6 +23,9 @@ function axle_read_only_mode_uninstall_site(): void {
 	wp_clear_scheduled_hook( 'axle_read_only_mode_green_deadline' );
 	wp_clear_scheduled_hook( 'axle_read_only_mode_replay_cron' );
 	wp_clear_scheduled_hook( 'axle_read_only_mode_held_sweep' );
+	// The walk over the sites after a network freeze carries an offset, so every queued run is removed.
+	wp_unschedule_hook( 'axle_read_only_mode_held_sites' );
+	wp_unschedule_hook( 'axle_read_only_mode_waiting_sites' );
 
 	// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- One-off cleanup on uninstall.
 	foreach ( array( 'axle_read_only_mode_', '_transient_axle_read_only_mode_', '_transient_timeout_axle_read_only_mode_' ) as $prefix ) {
