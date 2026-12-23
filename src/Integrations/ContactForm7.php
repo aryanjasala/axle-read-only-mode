@@ -157,10 +157,20 @@ final class ContactForm7 implements Service {
 		// phpcs:ignore WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__HTTP_USER_AGENT__ -- As above, for the browser.
 		$_SERVER['HTTP_USER_AGENT'] = (string) ( $entry['agent'] ?? '' );
 
+		// Whoever presses "Post held" or runs it with --user is not the sender. Left signed in, the form would fill
+		// its user mail tags with them, and a form for subscribers only would take the entry for spam.
+		$replayer = get_current_user_id();
+		if ( $replayer ) {
+			wp_set_current_user( 0 );
+		}
+
 		try {
 			$result = $form->submit();
 		} finally {
 			list( $_POST, $_FILES, $_SERVER ) = $saved; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			if ( $replayer ) {
+				wp_set_current_user( $replayer );
+			}
 		}
 
 		$status = is_array( $result ) ? (string) ( $result['status'] ?? '' ) : '';
