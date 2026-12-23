@@ -4,7 +4,7 @@ Tags: maintenance, migration, read only, deploy, freeze
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.5.0
+Stable tag: 3.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -227,6 +227,10 @@ Only if you turn it on, under Tools > Read-Only Mode > Settings. It uses `wp_mai
 7. The check before you freeze, listing who has a post open and what is due.
 
 == Changelog ==
+
+= 3.6.0 =
+* New: keep Gravity Forms entries sent during a freeze
+* Fix: send held form entries as the visitor, not as the person posting
 
 = 3.5.0 =
 * New: keep Contact Form 7 entries sent during a freeze
