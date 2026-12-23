@@ -363,13 +363,23 @@ final class Held implements Service {
 		 */
 		$limit = max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) );
 
+		/**
+		 * Filters how many submissions one address may keep during one freeze, so one bot cannot fill the list.
+		 *
+		 * Signed-in people and entries without an address are not counted.
+		 *
+		 * @param int $per_ip Default 20. At least 1.
+		 */
+		$per_ip = max( 1, (int) apply_filters( 'axle_read_only_mode_held_per_ip_limit', 20 ) );
+		$from   = empty( $entry['user'] ) ? (string) ( $entry['ip'] ?? '' ) : '';
+
 		$entry['hash'] = $hash;
 		$entry['id']   = substr( $hash, 0, 12 ) . dechex( $entry['time'] );
 		$kept          = false;
 		$added         = false;
 
 		$locked = $this->change(
-			static function ( array $all ) use ( $entry, $hash, $limit, &$kept, &$added ): ?array {
+			static function ( array $all ) use ( $entry, $hash, $limit, $per_ip, $from, &$kept, &$added ): ?array {
 				// Pressing the button twice keeps one.
 				foreach ( $all as $held ) {
 					if ( ( $held['hash'] ?? '' ) === $hash ) {
@@ -381,6 +391,18 @@ final class Held implements Service {
 
 				if ( count( $all ) >= $limit ) {
 					return null;
+				}
+
+				if ( '' !== $from ) {
+					$mine = 0;
+					foreach ( $all as $held ) {
+						if ( empty( $held['user'] ) && ( $held['ip'] ?? '' ) === $from ) {
+							++$mine;
+						}
+					}
+					if ( $mine >= $per_ip ) {
+						return null;
+					}
 				}
 
 				$all[] = $entry;
