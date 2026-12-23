@@ -15,6 +15,7 @@ use AryanX\Axle\ReadOnlyMode\Green;
 use AryanX\Axle\ReadOnlyMode\Held;
 use AryanX\Axle\ReadOnlyMode\Guards\Blocker;
 use AryanX\Axle\ReadOnlyMode\History;
+use AryanX\Axle\ReadOnlyMode\Proof;
 use AryanX\Axle\ReadOnlyMode\PaymentGrace;
 use AryanX\Axle\ReadOnlyMode\Planner;
 use AryanX\Axle\ReadOnlyMode\Request;
@@ -1233,11 +1234,15 @@ final class ToolsPage implements Service {
 							<th scope="col"><?php esc_html_e( 'Reason', 'axle-read-only-mode' ); ?></th>
 							<th scope="col"><?php esc_html_e( 'Ended', 'axle-read-only-mode' ); ?></th>
 							<th scope="col" class="num"><?php esc_html_e( 'Blocked', 'axle-read-only-mode' ); ?></th>
+							<th scope="col"><?php esc_html_e( 'What changed', 'axle-read-only-mode' ); ?></th>
 						</tr>
 					</thead>
 					<tbody>
 						<?php foreach ( $entries as $entry ) : ?>
-							<?php $by = get_userdata( (int) $entry['by'] ); ?>
+							<?php
+							$by    = get_userdata( (int) $entry['by'] );
+							$proof = Proof::for_freeze( (int) $entry['start'] );
+							?>
 							<tr>
 								<td>
 									<?php echo wp_kses( AxleUi::relative_time( (int) $entry['start'] ), Html::allowed() ); ?><br>
@@ -1248,6 +1253,19 @@ final class ToolsPage implements Service {
 								<td><?php echo esc_html( '' !== $entry['reason'] ? $entry['reason'] : '-' ); ?></td>
 								<td><?php echo esc_html( $ended[ $entry['ended_by'] ] ?? $entry['ended_by'] ); ?></td>
 								<td class="num"><?php echo esc_html( number_format_i18n( (int) $entry['blocked'] ) ); ?></td>
+								<td>
+									<?php if ( $proof ) : ?>
+										<?php self::badge( $proof['clean'] ? 'good' : 'warning', $proof['clean'] ? __( 'Nothing changed', 'axle-read-only-mode' ) : __( 'Changed', 'axle-read-only-mode' ) ); ?>
+										<?php if ( ! $proof['clean'] ) : ?>
+											<br><?php echo esc_html( Proof::sentence( $proof ) ); ?>
+										<?php endif; ?>
+										<?php if ( '' !== Proof::allowed_sentence( $proof ) ) : ?>
+											<br><span class="axle-muted"><?php echo esc_html( Proof::allowed_sentence( $proof ) ); ?></span>
+										<?php endif; ?>
+									<?php else : ?>
+										<span class="axle-muted">-</span>
+									<?php endif; ?>
+								</td>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
