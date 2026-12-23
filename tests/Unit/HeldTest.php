@@ -338,6 +338,43 @@ final class HeldTest extends TestCase {
 		$this->assertArrayNotHasKey( Held::LOCK, $this->options );
 	}
 
+	public function test_the_visitors_address_and_browser_are_kept_and_replayed(): void {
+		$_SERVER['REMOTE_ADDR']     = '203.0.113.9';
+		$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 Test';
+		$held                       = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+
+		$held->replay();
+
+		$this->assertSame( '203.0.113.9', $this->posted[0]['comment_author_IP'] );
+		$this->assertSame( 'Mozilla/5.0 Test', $this->posted[0]['comment_agent'] );
+		unset( $_SERVER['REMOTE_ADDR'], $_SERVER['HTTP_USER_AGENT'] );
+	}
+
+	public function test_an_entry_without_an_address_replays_with_none_not_the_replayers(): void {
+		unset( $_SERVER['REMOTE_ADDR'] );
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+		$this->end_freeze();
+		$_SERVER['REMOTE_ADDR'] = '198.51.100.1';
+
+		$held->replay();
+
+		$this->assertSame( '', $this->posted[0]['comment_author_IP'] );
+		unset( $_SERVER['REMOTE_ADDR'] );
+	}
+
+	public function test_the_filter_stops_the_address_being_kept(): void {
+		$_SERVER['REMOTE_ADDR'] = '203.0.113.9';
+		Filters\expectApplied( 'axle_read_only_mode_held_keep_ip' )->andReturn( false );
+		$held = $this->held();
+		$held->capture( 'POST', '/wp-comments-post.php' );
+
+		$this->assertArrayNotHasKey( 'ip', $this->options[ Held::OPTION ][0] );
+		unset( $_SERVER['REMOTE_ADDR'] );
+	}
+
 	public function test_the_end_of_a_freeze_schedules_one_replay(): void {
 		$held = $this->held();
 		$held->capture( 'POST', '/wp-comments-post.php' );
