@@ -1046,7 +1046,7 @@ final class Command {
 	 * ## OPTIONS
 	 *
 	 * [<task>]
-	 * : list (default), replay, discard, enable, disable, enable-forms or disable-forms. Enable and disable turn on keeping comments during a freeze. The forms tasks do the same for Contact Form 7 entries.
+	 * : list (default), replay, discard, enable, disable, enable-forms or disable-forms. Enable and disable turn on keeping comments during a freeze. The forms tasks do the same for Contact Form 7 and Gravity Forms entries.
 	 *
 	 * [--id=<id>]
 	 * : For discard: one entry. Without it, every held comment is discarded.
@@ -1088,7 +1088,7 @@ final class Command {
 
 		if ( in_array( $task, array( 'enable-forms', 'disable-forms' ), true ) ) {
 			$this->settings_for( array() )->save_forms( 'enable-forms' === $task );
-			\WP_CLI::success( 'enable-forms' === $task ? 'Contact Form 7 entries sent during a freeze are kept.' : 'Contact Form 7 entries sent during a freeze are refused.' );
+			\WP_CLI::success( 'enable-forms' === $task ? 'Form entries sent during a freeze are kept.' : 'Form entries sent during a freeze are refused.' );
 			return;
 		}
 

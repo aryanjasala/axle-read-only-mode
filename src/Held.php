@@ -84,7 +84,7 @@ final class Held implements Service {
 	}
 
 	/**
-	 * Whether form entries (Contact Form 7) sent during a freeze are kept and sent when it ends.
+	 * Whether form entries (Contact Form 7, Gravity Forms) sent during a freeze are kept and sent when it ends.
 	 *
 	 * @return bool
 	 */
@@ -120,6 +120,29 @@ final class Held implements Service {
 		$response = apply_filters( 'axle_read_only_mode_capture_rest', null, $request );
 
 		return is_array( $response ) ? $response : null;
+	}
+
+	/**
+	 * Keeps the form entry a refused front-end post carries, if an adapter knows its form.
+	 *
+	 * @return string|null What to tell the visitor, or null to refuse as usual.
+	 */
+	public function capture_post(): ?string {
+		if ( ! $this->forms_enabled() ) {
+			return null;
+		}
+
+		/**
+		 * Filters the message for a form entry kept from a refused front-end post.
+		 *
+		 * An adapter for a form plugin reads the post, calls `hold()` and returns what the
+		 * visitor should be told. Return null to refuse the request as usual.
+		 *
+		 * @param string|null $message The message, null until an adapter keeps the entry.
+		 */
+		$message = apply_filters( 'axle_read_only_mode_capture_post', null );
+
+		return is_string( $message ) ? $message : null;
 	}
 
 	/**
@@ -993,7 +1016,7 @@ final class Held implements Service {
 		wp_add_privacy_policy_content(
 			__( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
 			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address, website, IP address and browser until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
-			. '<p>' . esc_html__( 'When "Form entries" is on, a Contact Form 7 entry sent while the site is frozen is kept with every field the visitor typed, their IP address and browser, until the freeze ends. It is then sent through the form as normal and the saved copy is removed. An entry that is never sent is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
+			. '<p>' . esc_html__( 'When "Form entries" is on, a Contact Form 7 or Gravity Forms entry sent while the site is frozen is kept with every field the visitor typed, their IP address and browser, until the freeze ends. It is then sent through the form as normal and the saved copy is removed. An entry that is never sent is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
 		);
 	}
 }
