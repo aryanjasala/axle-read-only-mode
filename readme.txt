@@ -4,7 +4,7 @@ Tags: maintenance, migration, read only, deploy, freeze
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.4.0
+Stable tag: 3.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -227,6 +227,20 @@ Only if you turn it on, under Tools > Read-Only Mode > Settings. It uses `wp_mai
 7. The check before you freeze, listing who has a post open and what is due.
 
 == Changelog ==
+
+= 3.5.0 =
+* New: keep Contact Form 7 entries sent during a freeze
+* New: show what changed during each freeze, or that nothing did
+* Fix: stop one address filling the held comment list
+* Fix: keep held comments as typed, markup included for those who may
+* Fix: Post them now posts every batch, Discard all asks first
+* Fix: match the PayPal webhook on the saved PayPal order
+* Fix: focus Go back when a freeze asks to confirm
+* Fix: keep only held comments the site would accept
+* Fix: replayed held comments keep the commenter's IP and browser
+* Fix: post held comments and email waiters on every site after a network freeze
+* Fix: delete expired held comments and replay without the end hook
+* Fix: held comments sent at the same moment both survive
 
 = 3.4.0 =
 * New: keep visitor comments during a freeze, tell blocked people
