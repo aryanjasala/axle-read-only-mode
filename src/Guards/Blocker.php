@@ -232,6 +232,18 @@ final class Blocker {
 			);
 		}
 
+		$form_answer = $this->held && 'front-end' === $source ? $this->held->capture_post() : null;
+		if ( null !== $form_answer ) {
+			wp_die(
+				esc_html( $form_answer ),
+				esc_html__( 'Form saved', 'axle-read-only-mode' ),
+				array(
+					'response'  => 202,
+					'back_link' => true,
+				)
+			);
+		}
+
 		$message = '<p>' . esc_html( $visitor ? $this->state->visitor_message() : $this->state->message() ) . '</p>';
 		if ( ! $visitor && in_array( $source, array( 'admin', 'front-end' ), true ) && Waiting::offered( get_current_user_id() ) ) {
 			// Someone who was refused can ask to hear when it is over.

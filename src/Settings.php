@@ -129,7 +129,7 @@ final class Settings {
 	}
 
 	/**
-	 * Whether form entries (Contact Form 7) sent during a freeze are kept and sent when it ends.
+	 * Whether form entries (Contact Form 7, Gravity Forms) sent during a freeze are kept and sent when it ends.
 	 *
 	 * @return bool
 	 */

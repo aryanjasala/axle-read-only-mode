@@ -10,6 +10,7 @@ namespace AryanX\Axle\ReadOnlyMode\Admin;
 use AryanX\Axle\ReadOnlyMode\AllowList;
 use AryanX\Axle\ReadOnlyMode\AllowSuggestions;
 use AryanX\Axle\ReadOnlyMode\Integrations\ContactForm7;
+use AryanX\Axle\ReadOnlyMode\Integrations\GravityForms;
 use AryanX\Axle\ReadOnlyMode\Notifier;
 use AryanX\Axle\ReadOnlyMode\Settings;
 
@@ -71,12 +72,12 @@ final class SettingsView {
 						<p class="description" id="axle-rom-hold-help"><?php esc_html_e( 'The visitor is told the comment is saved. Their name, email address and text are kept until the freeze ends, then posted as a normal comment under your moderation and spam rules, and removed from this list. Captcha and anti-spam plugins that check a comment as it is sent do not run while it is kept, only when it is posted. Sites that ask people to sign in to comment keep nothing from guests. Off by default: comments are refused, as before.', 'axle-read-only-mode' ); ?></p>
 					</td>
 				</tr>
-				<?php if ( ContactForm7::available() ) : ?>
+				<?php if ( ContactForm7::available() || GravityForms::available() ) : ?>
 					<tr>
 						<th scope="row"><?php esc_html_e( 'Form entries', 'axle-read-only-mode' ); ?></th>
 						<td>
-							<label><input type="checkbox" name="hold[forms]" value="1" aria-describedby="axle-rom-forms-help" <?php checked( $settings->forms() ); ?>> <?php esc_html_e( 'Save Contact Form 7 entries from visitors and send them when the freeze ends', 'axle-read-only-mode' ); ?></label>
-							<p class="description" id="axle-rom-forms-help"><?php esc_html_e( 'The visitor sees the form as sent, with the same notice as for a comment. Every field they typed is kept until the freeze ends, then submitted through the form as normal, so its mail and any saved entries work as usual. Captcha and spam checks run when it is sent on, not when it was typed, so an expired captcha can drop an entry. Forms with a file upload are refused as before. Off by default.', 'axle-read-only-mode' ); ?></p>
+							<label><input type="checkbox" name="hold[forms]" value="1" aria-describedby="axle-rom-forms-help" <?php checked( $settings->forms() ); ?>> <?php esc_html_e( 'Save Contact Form 7 and Gravity Forms entries from visitors and send them when the freeze ends', 'axle-read-only-mode' ); ?></label>
+							<p class="description" id="axle-rom-forms-help"><?php esc_html_e( 'The visitor sees the form as sent, with the same notice as for a comment. Every field they typed is kept until the freeze ends, then submitted through the form as normal, so its mail and any saved entries work as usual. Captcha and spam checks run when it is sent on, not when it was typed, so an expired captcha can drop an entry. Forms with a file upload are refused as before. So are Gravity Forms forms sent with AJAX, and ones with a password, payment, upload, captcha, post or page field. Off by default.', 'axle-read-only-mode' ); ?></p>
 						</td>
 					</tr>
 				<?php endif; ?>
