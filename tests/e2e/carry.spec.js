@@ -120,7 +120,9 @@ test.describe( 'Held submissions taken to another server', () => {
 		await expect( preview ).toContainText( 'To add: 1. Already here: 0. Cannot be placed: 1.' );
 		await expect( preview ).toContainText( '<b>words</b>' );
 		await expect( preview ).toContainText( 'Signed in as admin' );
-		await expect( preview ).not.toContainText( '<script>' );
+		// The form carries the whole file in a hidden field, so only the list is checked.
+		await expect( preview.locator( '.axle-rom-preview-list' ) ).not.toContainText( '<script>' );
+		expect( await page.evaluate( () => window.aroRan ) ).toBeUndefined();
 
 		const left = JSON.parse( await download( page, 'Download the ones that cannot be placed' ) );
 		expect( left.entries.map( ( one ) => one.content ) ).toEqual( [ 'No post for this' ] );
