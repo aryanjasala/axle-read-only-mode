@@ -1361,7 +1361,7 @@ final class ToolsPage implements Service {
 		if ( 'unfrozen' === $done && $this->held ) {
 			$this->render_carry_reminder();
 		}
-		
+
 		$messages = array(
 			'frozen'           => __( 'The site is frozen.', 'axle-read-only-mode' ),
 			'scheduled'        => __( 'Freeze scheduled.', 'axle-read-only-mode' ),
