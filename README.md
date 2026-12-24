@@ -33,6 +33,7 @@ When you move a site to a new server, or replace the live database with one from
 
 ## Features
 
+- Moving server? Download what visitors sent to the old one and add it on the new one, once. You see what is in the file before anything is added
 - Check before freezing: a "Before you freeze" card shows who has a post open in the editor, scheduled posts and tasks due during the freeze, and WooCommerce orders waiting for payment. It updates as you change the length, start or scope, and it only informs
 - Freeze until green: with Axle Smoke Test active, a freeze can end when the smoke test passes instead of at a time. It asks Smoke Test for a run, ends on the first green result, and stays on after a red one, with the reason on the status card and in an email. Smoke Test can roll an update back inside it. A hard limit (two hours by default) ends it with a warning, so a stuck run cannot freeze the site forever
 - Planned freezes with a heads-up: plan a freeze for later, once or every week on chosen days. From 15 minutes before (you choose), everyone who is writing sees a countdown in wp-admin and in the block editor, and people with a post open can get an email. The plan starts on the first request after its time, even when WP-Cron is late, and the check before freezing runs again at the start
@@ -133,6 +134,8 @@ src/
 ├── HeadsUp.php          the countdown before a planned freeze
 ├── Scopes.php           the scopes and the rules that sort a request into content or code
 ├── Checks.php           the Before you freeze checks
+├── Held.php             comments and form entries kept during a freeze
+├── Carry.php            takes them to another server in a file
 ├── BlockedLog.php       what the freeze stopped and what the allow-list let through
 ├── History.php          the last ten freezes
 ├── Settings.php         the allow-list and email settings

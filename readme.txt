@@ -77,6 +77,12 @@ Every blocked attempt is listed: who tried, when, and what (a post save, an uplo
 
 Turn on "Save comments from visitors" in the Settings tab and a comment sent during a freeze is saved instead of refused. The visitor is told it is saved. A few seconds after the freeze ends it is posted as a normal comment, under your moderation and spam rules. A list on the screen shows what is waiting, with Post them now and Discard all, and `wp axle-read-only-mode held` does the same. Off by default. A site that asks people to sign in to comment keeps nothing from guests, and a reply to a comment that is gone is dropped. Captcha plugins run when the comment is posted, not when it is sent. The name, email address, text, IP address and browser are kept only until the comment is posted, discarded or 30 days pass, and the WordPress privacy tools export and erase them by email address.
 
+= Bring held submissions to the new server =
+
+A migration copies the database before most of what visitors send arrives, so it stays on the old server. On its Tools screen, choose "Download for the new server". What you download is not sent from the old site any more, so nobody gets it twice, and later arrivals are counted and can be downloaded on their own.
+
+On the new site, choose "Add submissions from the old server" and pick the file. You see each comment and form entry, whether it will be added, is already here or cannot be placed and why, and nothing is written until you press the Add button. The same file is not added twice. A comment needs its post on the new site, and a form entry needs the same form with the same fields. The file holds names, email addresses and messages: keep it private and delete it once it is added. `wp axle-read-only-mode held export` and `held import` do the same, also through SSH without a file.
+
 = What changed while the site was frozen? =
 
 When a freeze starts, the plugin counts the posts, comments, users and WooCommerce orders. When it ends, it counts again. Recent freezes on the Tools screen say "Nothing changed", or list what was added, removed or edited and which part of the freeze let it through (the allow-list, code, or shoppers already paying). `wp axle-read-only-mode proof` prints the same. Only counts are kept, never titles or content, and post meta and options are not scanned, so it stays quick on large sites. The `axle_read_only_mode_proof_enabled` filter turns it off.

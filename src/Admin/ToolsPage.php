@@ -9,6 +9,7 @@ namespace AryanX\Axle\ReadOnlyMode\Admin;
 
 use AryanX\Axle\ReadOnlyMode\AllowList;
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
+use AryanX\Axle\ReadOnlyMode\Carry;
 use AryanX\Axle\ReadOnlyMode\Checks;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
@@ -309,7 +310,51 @@ final class ToolsPage implements Service {
 		if ( $hook ) {
 			add_action( "admin_print_styles-{$hook}", array( $this, 'enqueue_assets' ) );
 			add_action( "load-{$hook}", array( $this, 'add_help' ) );
+			add_action( "load-{$hook}", array( $this, 'load_carry_preview' ) );
 		}
+	}
+
+	/**
+	 * The uploaded file to preview, or why it could not be read. Null on every other request.
+	 *
+	 * @var string|\WP_Error|null
+	 */
+	private $carry_file;
+
+	/**
+	 * Whether this request is the file upload that previews held submissions from another server.
+	 *
+	 * It is a POST to the screen itself, which shows the preview without storing the file, so the
+	 * freeze lets it through: only with this plugin's nonce, from someone who may unfreeze anyway.
+	 *
+	 * @return bool
+	 */
+	public static function is_carry_preview(): bool {
+		if ( 'POST' !== Blocker::method() || self::SLUG !== Request::key( 'page' ) || ! current_user_can( self::capability() ) ) {
+			return false;
+		}
+
+		$task  = isset( $_POST['task'] ) ? sanitize_key( wp_unslash( $_POST['task'] ) ) : '';
+		$nonce = isset( $_POST['_wpnonce'] ) ? sanitize_key( wp_unslash( $_POST['_wpnonce'] ) ) : '';
+
+		return 'carry_preview' === $task && false !== wp_verify_nonce( $nonce, self::ACTION );
+	}
+
+	/**
+	 * Takes the uploaded file before the screen prints.
+	 */
+	public function load_carry_preview(): void {
+		if ( ! $this->held || ! isset( $_POST['task'] ) || 'carry_preview' !== sanitize_key( wp_unslash( $_POST['task'] ) ) ) {
+			return;
+		}
+
+		check_admin_referer( self::ACTION );
+		if ( ! current_user_can( self::capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to freeze this site.', 'axle-read-only-mode' ), 403 );
+		}
+
+		nocache_headers();
+		$this->carry_file = CarryView::uploaded();
 	}
 
 	/**
@@ -550,6 +595,12 @@ final class ToolsPage implements Service {
 		<?php
 		$this->render_notices();
 		$this->render_green_timeout_notice();
+
+		if ( is_wp_error( $this->carry_file ) ) {
+			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html( $this->carry_file->get_error_message() ) );
+		} elseif ( null !== $this->carry_file && $this->held ) {
+			CarryView::preview( $this->held, $this->carry_file );
+		}
 
 		if ( $this->state->forced_by_constant() ) {
 			printf( '<div class="notice notice-warning inline is-dismissible"><p>%s</p></div>', esc_html__( 'The site is frozen by the AXLE_READ_ONLY_MODE constant in wp-config.php. Remove it to unfreeze.', 'axle-read-only-mode' ) );
@@ -1098,9 +1149,10 @@ final class ToolsPage implements Service {
 	private function render_held(): void {
 		$entries = $this->held ? $this->held->all() : array();
 		$waiting = $this->waiting ? $this->waiting->count() : 0;
-		if ( ! $entries && ! $waiting ) {
+		if ( ! $this->held && ! $waiting ) {
 			return;
 		}
+		$sendable = $this->held ? $this->held->sendable() : array();
 
 		?>
 		<section class="axle-card axle-rom-held">
@@ -1108,7 +1160,7 @@ final class ToolsPage implements Service {
 				<h2 class="axle-card__title">
 					<?php
 					/* translators: %d: number of comments. */
-					echo esc_html( sprintf( __( 'Comments held (%d)', 'axle-read-only-mode' ), count( $entries ) ) );
+					echo esc_html( $entries || $waiting ? sprintf( __( 'Comments held (%d)', 'axle-read-only-mode' ), count( $entries ) ) : __( 'Held submissions', 'axle-read-only-mode' ) );
 					?>
 				</h2>
 			</div>
@@ -1136,7 +1188,13 @@ final class ToolsPage implements Service {
 						<?php foreach ( $entries as $entry ) : ?>
 							<?php $post = get_post( (int) ( $entry['post'] ?? 0 ) ); ?>
 							<tr>
-								<td class="column-primary"><?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?><?php AxleUi::toggle_row(); ?></td>
+								<td class="column-primary">
+									<?php echo wp_kses( self::time_tag( (int) $entry['time'] ), Html::allowed() ); ?>
+									<?php if ( ! empty( $entry['carried'] ) ) : ?>
+										<br><?php self::badge( 'neutral', __( 'In your download', 'axle-read-only-mode' ) ); ?>
+									<?php endif; ?>
+									<?php AxleUi::toggle_row(); ?>
+								</td>
 								<td data-colname="<?php esc_attr_e( 'From', 'axle-read-only-mode' ); ?>"><?php echo esc_html( (string) ( $entry['author'] ?? '' ) ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'On', 'axle-read-only-mode' ); ?>"><?php echo esc_html( $post ? get_the_title( $post ) : '-' ); ?></td>
 								<td data-colname="<?php esc_attr_e( 'Comment', 'axle-read-only-mode' ); ?>"><?php echo esc_html( wp_trim_words( (string) ( $entry['content'] ?? '' ), 20 ) ); ?></td>
@@ -1146,7 +1204,7 @@ final class ToolsPage implements Service {
 				</table>
 				</div>
 				<div class="axle-actions">
-					<?php if ( ! $this->state->is_frozen() ) : ?>
+					<?php if ( $sendable && ! $this->state->is_frozen() ) : ?>
 						<?php $this->render_button( 'replay_held', __( 'Post them now', 'axle-read-only-mode' ), 'primary' ); ?>
 					<?php endif; ?>
 					<details class="axle-rom-cancel">
@@ -1160,6 +1218,12 @@ final class ToolsPage implements Service {
 					</details>
 				</div>
 			<?php endif; ?>
+			<?php
+			if ( $this->held ) {
+				CarryView::download_controls( $entries );
+				CarryView::upload_form();
+			}
+			?>
 		</section>
 		<?php
 	}
@@ -1292,7 +1356,12 @@ final class ToolsPage implements Service {
 	 * Prints the result of the last action.
 	 */
 	private function render_notices(): void {
-		$done     = Request::key( 'axle_rom_done' );
+		$done = Request::key( 'axle_rom_done' );
+
+		if ( 'unfrozen' === $done && $this->held ) {
+			$this->render_carry_reminder();
+		}
+
 		$messages = array(
 			'frozen'           => __( 'The site is frozen.', 'axle-read-only-mode' ),
 			'scheduled'        => __( 'Freeze scheduled.', 'axle-read-only-mode' ),
@@ -1304,6 +1373,8 @@ final class ToolsPage implements Service {
 			'replayed'         => __( 'Held comments were posted. They follow your comment moderation settings.', 'axle-read-only-mode' ),
 			'discarded'        => __( 'Held comments discarded.', 'axle-read-only-mode' ),
 			'nothing_replayed' => __( 'Nothing was posted. The site may still be frozen, or the posts no longer take comments.', 'axle-read-only-mode' ),
+			'carry_none'       => __( 'There is nothing new to download.', 'axle-read-only-mode' ),
+			'carry_send_here'  => __( 'They will be sent from this site.', 'axle-read-only-mode' ),
 		);
 
 		$editing  = Request::int( 'axle_rom_editing' );
@@ -1311,6 +1382,7 @@ final class ToolsPage implements Service {
 		$plan_say = PlansView::messages();
 
 		$errors = array(
+			'carry_busy'        => __( 'The held list was busy. Nothing changed. Try again.', 'axle-read-only-mode' ),
 			'no_smoke_test'     => __( 'Axle Smoke Test is not active, so the freeze could not wait for it. Activate Smoke Test, or choose an end time.', 'axle-read-only-mode' ),
 			'start_past'        => __( 'Nothing was frozen. Choose a start time in the future, or choose Now.', 'axle-read-only-mode' ),
 			'already_frozen'    => __( 'Nothing changed: the site is already frozen. Add time or unfreeze it below.', 'axle-read-only-mode' ),
@@ -1332,6 +1404,8 @@ final class ToolsPage implements Service {
 			printf( '<div class="notice notice-warning is-dismissible"><p>%1$s <a href="%2$s">%3$s</a></p></div>', esc_html( $messages['frozen'] . ' ' . Checks::editing_sentence( $editing ) ), esc_url( self::action_url( 'unfreeze' ) ), esc_html__( 'Undo', 'axle-read-only-mode' ) );
 		} elseif ( 'frozen' === $done ) {
 			printf( '<div class="notice notice-success is-dismissible"><p>%1$s <a href="%2$s">%3$s</a></p></div>', esc_html( $messages['frozen'] ), esc_url( self::action_url( 'unfreeze' ) ), esc_html__( 'Undo', 'axle-read-only-mode' ) );
+		} elseif ( 'carry_added' === $done ) {
+			$this->render_added_notice();
 		} elseif ( 'replayed_some' === $done ) {
 			printf(
 				'<div class="notice notice-warning is-dismissible"><p>%s</p></div>',
@@ -1351,6 +1425,52 @@ final class ToolsPage implements Service {
 		} elseif ( 'add_failed' === $done ) {
 			printf( '<div class="notice notice-error is-dismissible"><p>%s</p></div>', esc_html__( 'That entry could not be added.', 'axle-read-only-mode' ) );
 		}
+	}
+
+	/**
+	 * After a freeze ends: what was taken to the new server stays here, the rest is sent from here.
+	 */
+	private function render_carry_reminder(): void {
+		$all     = $this->held ? count( $this->held->all() ) : 0;
+		$sending = $this->held ? count( $this->held->sendable() ) : 0;
+		$carried = $all - $sending;
+		if ( ! $all ) {
+			return;
+		}
+
+		$words = array();
+		if ( $carried ) {
+			/* translators: %d: number of submissions. */
+			$words[] = sprintf( _n( '%d held submission is in a file you downloaded and is not sent from this site. Add the file on the new site.', '%d held submissions are in a file you downloaded and are not sent from this site. Add the file on the new site.', $carried, 'axle-read-only-mode' ), $carried );
+		}
+		if ( $sending ) {
+			/* translators: %d: number of submissions. */
+			$words[] = sprintf( _n( '%d held submission will be sent from this site.', '%d held submissions will be sent from this site.', $sending, 'axle-read-only-mode' ), $sending );
+		}
+
+		printf( '<div class="notice notice-info is-dismissible"><p>%s</p></div>', esc_html( implode( ' ', $words ) ) );
+	}
+
+	/**
+	 * What came of adding a file.
+	 */
+	private function render_added_notice(): void {
+		$added = Request::int( 'axle_rom_added' );
+		/* translators: %d: number of submissions. */
+		$words = array( sprintf( _n( '%d submission added.', '%d submissions added.', $added, 'axle-read-only-mode' ), $added ) );
+		if ( $added && $this->state->is_frozen() ) {
+			$words[] = __( 'They are sent when the freeze ends.', 'axle-read-only-mode' );
+		}
+		if ( Request::int( 'axle_rom_posted' ) ) {
+			/* translators: %d: number of submissions. */
+			$words[] = sprintf( __( '%d sent now.', 'axle-read-only-mode' ), Request::int( 'axle_rom_posted' ) );
+		}
+		if ( Request::int( 'axle_rom_left' ) && ! $this->state->is_frozen() ) {
+			/* translators: %d: number of submissions. */
+			$words[] = sprintf( __( '%d still waiting.', 'axle-read-only-mode' ), Request::int( 'axle_rom_left' ) );
+		}
+
+		printf( '<div class="notice notice-%1$s is-dismissible"><p>%2$s</p></div>', $added ? 'success' : 'warning', esc_html( implode( ' ', $words ) ) );
 	}
 
 	/**
@@ -1398,8 +1518,66 @@ final class ToolsPage implements Service {
 		$editing = 0;
 		$posted  = 0;
 		$left    = 0;
+		$added   = 0;
 
 		switch ( $task ) {
+			case 'carry_download':
+				if ( $this->held ) {
+					$file = ( new Carry( $this->held ) )->build( ! empty( $_POST['carry_all'] ) );
+					if ( ! $file['ids'] ) {
+						$done = 'carry_none';
+					} elseif ( null === $this->held->mark_carried( $file['ids'] ) ) {
+						$error = 'carry_busy';
+					} else {
+						CarryView::send( $file['json'], 'held-submissions' );
+					}
+				}
+				break;
+
+			case 'carry_send_here':
+				if ( $this->held ) {
+					$ids = array_map( 'strval', array_column( $this->held->all(), 'id' ) );
+					if ( null === $this->held->mark_carried( $ids, false ) ) {
+						$error = 'carry_busy';
+					} else {
+						$done = 'carry_send_here';
+					}
+				}
+				break;
+
+			case 'carry_add':
+			case 'carry_unplaced':
+				if ( $this->held ) {
+					// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A file's text, read by Carry::read(), which cleans every value.
+					$text    = isset( $_POST['carry_file_text'] ) && is_string( $_POST['carry_file_text'] ) ? wp_unslash( $_POST['carry_file_text'] ) : '';
+					$carry   = new Carry( $this->held );
+					$entries = $carry->read( $text );
+					if ( is_wp_error( $entries ) ) {
+						wp_die( esc_html( $entries->get_error_message() ), '', array( 'back_link' => true ) );
+					}
+
+					$rows = $carry->plan( $entries, ! empty( $_POST['carry_old'] ) );
+					if ( 'carry_unplaced' === $task ) {
+						$raw      = (array) ( json_decode( $text, true, 8 )['entries'] ?? array() );
+						$unplaced = array();
+						foreach ( $rows as $index => $row ) {
+							if ( 'cannot' === $row['status'] ) {
+								$unplaced[] = $raw[ $index ];
+							}
+						}
+						CarryView::send( Carry::encode( $unplaced ), 'held-submissions-not-placed' );
+					}
+
+					$added = $carry->add( $rows )['added'];
+					$done  = 'carry_added';
+					if ( $added && ! $this->state->is_frozen() ) {
+						$result = self::replay_held_batches( $this->held );
+						$posted = $result['posted'];
+						$left   = $result['left'];
+					}
+				}
+				break;
+
 			case 'save_settings':
 			case 'add_allow':
 				$done = SettingsView::handle( $this->settings, self::ACTION );
@@ -1517,6 +1695,7 @@ final class ToolsPage implements Service {
 						'axle_rom_editing' => $editing,
 						'axle_rom_posted'  => $posted,
 						'axle_rom_left'    => $left,
+						'axle_rom_added'   => $added,
 					)
 				),
 				self::page_url( $tab )

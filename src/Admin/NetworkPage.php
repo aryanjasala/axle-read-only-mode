@@ -268,12 +268,31 @@ final class NetworkPage implements Service {
 
 		$this->render_stats();
 		$this->render_blocked();
+		$this->render_held_links();
 		?>
 
 		<div class="axle-grid axle-rom-columns">
 			<?php $this->render_history(); ?>
 			<?php $this->render_cli(); ?>
 		</div>
+		<?php
+	}
+
+	/**
+	 * Each site holds its own submissions, so moving them is done on that site.
+	 */
+	private function render_held_links(): void {
+		$sites = get_sites( array( 'number' => self::site_picker_limit() ) );
+		?>
+		<section class="axle-card">
+			<h2 class="axle-card__title"><?php esc_html_e( 'Held submissions', 'axle-read-only-mode' ); ?></h2>
+			<p><?php esc_html_e( 'Each site keeps its own. Moving to a new server? Download them on each site, and add each file on the same site there.', 'axle-read-only-mode' ); ?></p>
+			<ul class="axle-rom-site-picker">
+				<?php foreach ( $sites as $site ) : ?>
+					<li><a href="<?php echo esc_url( get_admin_url( (int) $site->blog_id, 'tools.php?page=' . ToolsPage::SLUG ) ); ?>"><?php echo esc_html( $site->blogname . ' (' . untrailingslashit( $site->domain . $site->path ) . ')' ); ?></a></li>
+				<?php endforeach; ?>
+			</ul>
+		</section>
 		<?php
 	}
 
