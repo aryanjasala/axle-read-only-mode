@@ -245,6 +245,8 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_network_scheduled_started` | action | `( array $state )`. A network freeze that was set for later, or started by a plan, has started |
 | `axle_read_only_mode_network_extended` | action | `( array $state, int $minutes )`. A network freeze got longer |
 | `axle_read_only_mode_network_ended` | action | `( array $state, string $ended_by )`. A network freeze ended |
+| `axle_read_only_mode_works_with` | filter | `( array $pair )`. The "Works well with Axle Smoke Test" line above the footer: `name`, `url` and `text`, where `%s` becomes the linked name. It is hidden once that plugin is active. Return an empty array to hide it always |
+| `axle_read_only_mode_before_footer` | action | Fires above the footer of the plugin's own screens |
 
 ```php
 // Let the person running the migration keep working.

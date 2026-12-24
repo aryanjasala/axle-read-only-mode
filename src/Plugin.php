@@ -8,6 +8,7 @@
 namespace AryanX\Axle\ReadOnlyMode;
 
 use AryanX\Axle\ReadOnlyMode\Admin\AdminBar;
+use AryanX\Axle\ReadOnlyMode\Admin\FamilyLine;
 use AryanX\Axle\ReadOnlyMode\Admin\NetworkPage;
 use AryanX\Axle\ReadOnlyMode\Admin\ToolsPage;
 use AryanX\Axle\ReadOnlyMode\Cli\Command;
@@ -294,6 +295,7 @@ final class Plugin {
 			$heads_up,
 			new Abilities( $this->state, $this->log, $this->planner ),
 			new SiteHealth( $this->state, $this->network, $this->settings, $this->planner ),
+			new FamilyLine(),
 		);
 
 		if ( $this->network ) {
