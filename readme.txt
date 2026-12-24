@@ -4,7 +4,7 @@ Tags: maintenance mode, migration, read only, content freeze, deploy
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 3.6.1
+Stable tag: 3.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -249,6 +249,9 @@ Only if you turn it on, under Tools > Read-Only Mode > Settings. It uses `wp_mai
 7. The check before you freeze, listing who has a post open and what is due.
 
 == Changelog ==
+
+= 3.7.0 =
+* New: bring held submissions to the new server
 
 = 3.6.1 =
 * Fix: check each request in a REST batch during a partial freeze
