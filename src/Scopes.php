@@ -151,7 +151,7 @@ final class Scopes {
 			self::ALL     => array(
 				'label'       => __( 'Everything', 'axle-read-only-mode' ),
 				'status'      => __( 'Frozen', 'axle-read-only-mode' ),
-				'description' => __( 'Nothing can be saved: content, settings, plugins, themes and updates.', 'axle-read-only-mode' ),
+				'description' => __( 'Content, settings, plugins, themes and updates are frozen.', 'axle-read-only-mode' ),
 				'covers'      => array( self::CONTENT, self::CODE ),
 			),
 			self::CONTENT => array(

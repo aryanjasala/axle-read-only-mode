@@ -545,7 +545,7 @@ final class ToolsPage implements Service {
 	 */
 	private function render_freeze_tab(): void {
 		?>
-		<p class="axle-intro"><?php esc_html_e( 'Freeze the site before you migrate it or deploy a database. Visitors can still read it, but nothing can be saved until the freeze ends, so nothing written in the meantime is lost when you switch over.', 'axle-read-only-mode' ); ?></p>
+		<p class="axle-intro"><?php esc_html_e( 'Freeze the site before you migrate it or deploy a database. Visitors can still read it. Until the freeze ends, the content, settings and code it covers cannot be changed. Logins, the plugin\'s own log, people and requests you let through, and WP-CLI can still write.', 'axle-read-only-mode' ); ?></p>
 
 		<?php
 		$this->render_notices();

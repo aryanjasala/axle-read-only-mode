@@ -220,9 +220,10 @@ final class SiteHealth implements Service {
 				continue;
 			}
 
-			$start = (int) $freeze['start'];
-			$end   = (int) $freeze['end'];
-			$green = ! empty( $freeze['until_green'] );
+			$frozen = self::frozen_parts( (string) $freeze['area'] );
+			$start  = (int) $freeze['start'];
+			$end    = (int) $freeze['end'];
+			$green  = ! empty( $freeze['until_green'] );
 			if ( $green ) {
 				// A freeze that waits for the smoke test ends at its hard limit at the latest.
 				$end = (int) $freeze['green_deadline'];
@@ -253,10 +254,11 @@ final class SiteHealth implements Service {
 					'code'        => 'open_ended',
 					'label'       => __( 'A freeze with no end time has been on for hours', 'axle-read-only-mode' ),
 					'description' => sprintf(
-						/* translators: 1: "the network" or "this site", 2: how long the freeze has lasted. */
-						__( 'The freeze set by %1$s has no end time and has lasted %2$s. Nothing can be saved until someone unfreezes the site. If it is over, unfreeze it.', 'axle-read-only-mode' ),
+						/* translators: 1: "the network" or "this site", 2: how long the freeze has lasted, 3: a sentence saying what is frozen. */
+						__( 'The freeze set by %1$s has no end time and has lasted %2$s. %3$s If it is over, unfreeze the site.', 'axle-read-only-mode' ),
 						$who,
-						human_time_diff( $start, $now )
+						human_time_diff( $start, $now ),
+						$frozen
 					),
 				);
 			} elseif ( ! $end || $now < $end ) {
@@ -266,22 +268,25 @@ final class SiteHealth implements Service {
 					'label'       => __( 'The site is read-only', 'axle-read-only-mode' ),
 					'description' => $green
 						? sprintf(
-							/* translators: 1: "the network" or "this site", 2: date and time of the hard limit. */
-							__( 'The freeze set by %1$s ends when the smoke test passes, and at the latest on %2$s. Nothing can be saved until then. This is expected during a deploy.', 'axle-read-only-mode' ),
+							/* translators: 1: "the network" or "this site", 2: date and time of the hard limit, 3: a sentence saying what is frozen. */
+							__( 'The freeze set by %1$s ends when the smoke test passes, and at the latest on %2$s. %3$s This is expected during a deploy.', 'axle-read-only-mode' ),
 							$who,
-							wp_date( $format, $end )
+							wp_date( $format, $end ),
+							$frozen
 						)
 						: ( $end
 						? sprintf(
-							/* translators: 1: "the network" or "this site", 2: date and time the freeze ends. */
-							__( 'The freeze set by %1$s is on until %2$s. Nothing can be saved until then. This is expected during a migration or deploy.', 'axle-read-only-mode' ),
+							/* translators: 1: "the network" or "this site", 2: date and time the freeze ends, 3: a sentence saying what is frozen. */
+							__( 'The freeze set by %1$s is on until %2$s. %3$s This is expected during a migration or deploy.', 'axle-read-only-mode' ),
 							$who,
-							wp_date( $format, $end )
+							wp_date( $format, $end ),
+							$frozen
 						)
 						: sprintf(
-							/* translators: %s: "the network" or "this site". */
-							__( 'The freeze set by %s has no end time. Nothing can be saved until someone unfreezes the site.', 'axle-read-only-mode' ),
-							$who
+							/* translators: 1: "the network" or "this site", 2: a sentence saying what is frozen. */
+							__( 'The freeze set by %1$s has no end time. %2$s That lasts until someone unfreezes the site.', 'axle-read-only-mode' ),
+							$who,
+							$frozen
 						) ),
 				);
 			} else {
@@ -304,6 +309,26 @@ final class SiteHealth implements Service {
 			'label'       => __( 'The site is not read-only', 'axle-read-only-mode' ),
 			'description' => trim( __( 'Nothing is frozen, so changes can be saved.', 'axle-read-only-mode' ) . ' ' . $schedule ),
 		);
+	}
+
+	/**
+	 * Says what a freeze with this scope holds.
+	 *
+	 * @param string $scope Scope slug stored with the freeze.
+	 * @return string
+	 */
+	private static function frozen_parts( string $scope ): string {
+		$content = Scopes::covers( $scope, Scopes::CONTENT );
+		$code    = Scopes::covers( $scope, Scopes::CODE );
+
+		if ( $content && ! $code ) {
+			return __( 'Content is frozen.', 'axle-read-only-mode' );
+		}
+		if ( $code && ! $content ) {
+			return __( 'Settings, plugins, themes and updates are frozen.', 'axle-read-only-mode' );
+		}
+
+		return __( 'Content, settings, plugins, themes and updates are frozen.', 'axle-read-only-mode' );
 	}
 
 	/**
