@@ -31,6 +31,13 @@ final class RestGuard implements Service {
 	private Blocker $blocker;
 
 	/**
+	 * Whether the batch route is running the requests inside it.
+	 *
+	 * @var bool
+	 */
+	private bool $in_batch = false;
+
+	/**
 	 * Sets up the guard.
 	 *
 	 * @param Blocker $blocker Stops requests.
@@ -44,10 +51,15 @@ final class RestGuard implements Service {
 	 */
 	public function register(): void {
 		add_filter( 'rest_pre_dispatch', array( $this, 'guard' ), 0, 3 );
+		add_filter( 'rest_request_after_callbacks', array( $this, 'after' ), 10, 3 );
 	}
 
 	/**
 	 * Replaces write requests with an error.
+	 *
+	 * The batch route takes what this filter returns as a response, and stops
+	 * with a fatal error on a WP_Error, so inside a batch the refusal is turned
+	 * into the response a single request would get.
 	 *
 	 * @param mixed            $result  Response to use instead, or null.
 	 * @param \WP_REST_Server  $server  REST server.
@@ -55,6 +67,45 @@ final class RestGuard implements Service {
 	 * @return mixed
 	 */
 	public function guard( $result, $server, $request ) {
+		$checked = $this->check( $result, $request );
+
+		return $this->in_batch && is_wp_error( $checked ) ? rest_convert_error_to_response( $checked ) : $checked;
+	}
+
+	/**
+	 * Notes the end of a batch.
+	 *
+	 * @param mixed            $response Response.
+	 * @param array            $handler  Route handler.
+	 * @param \WP_REST_Request $request  Request.
+	 * @return mixed
+	 */
+	public function after( $response, $handler, $request ) {
+		if ( $this->in_batch && self::is_batch( (string) $request->get_route() ) ) {
+			$this->in_batch = false;
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Whether a route is the batch route, which core matches in any case.
+	 *
+	 * @param string $route Route.
+	 * @return bool
+	 */
+	private static function is_batch( string $route ): bool {
+		return 0 === strcasecmp( $route, '/batch/v1' );
+	}
+
+	/**
+	 * Checks a request against the freeze.
+	 *
+	 * @param mixed            $result  Response to use instead, or null.
+	 * @param \WP_REST_Request $request Request.
+	 * @return mixed
+	 */
+	private function check( $result, $request ) {
 		$state = $this->blocker->state();
 
 		if ( null !== $result || $state->can_bypass() || in_array( $request->get_method(), array( 'GET', 'HEAD', 'OPTIONS' ), true ) ) {
@@ -82,6 +133,16 @@ final class RestGuard implements Service {
 
 		if ( $this->is_ability_route( $request->get_route() ) ) {
 			return $result;
+		}
+
+		if ( self::is_batch( (string) $request->get_route() ) ) {
+			// Code can let the batch route through any freeze, so this is noted for each of them.
+			$this->in_batch = true;
+
+			// In a freeze of one area, each request in the batch is checked for its own area instead.
+			if ( ! $state->freezes( Scopes::CONTENT ) || ! $state->freezes( Scopes::CODE ) ) {
+				return $result;
+			}
 		}
 
 		// A freeze that does not cover this route's area leaves it alone, and does not log it.

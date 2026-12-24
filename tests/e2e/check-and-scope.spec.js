@@ -257,6 +257,28 @@ test.describe( 'Before you freeze, and freezing part of the site', () => {
 		expect( JSON.parse( wpEval( 'echo wp_json_encode( get_option( "axle_read_only_mode_history" )[0] );' ) ).scope ).toBe( 'content' );
 	} );
 
+	test( 'a batch: each request is checked for its own area', async ( { rest } ) => {
+		const batch = () =>
+			rest( 'POST', '/batch/v1', {
+				requests: [
+					{ method: 'POST', path: '/wp/v2/widgets', body: { id_base: 'block', sidebar: 'wp_inactive_widgets', instance: { raw: { content: '<p>Batch</p>' } } } },
+					{ method: 'POST', path: `/wp/v2/posts/${ postId }`, body: { title: 'Scope test post' } },
+				],
+			} );
+
+		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--scope=code' );
+		const code = await batch();
+		expect( code.status ).toBe( 207 );
+		expect( code.body.responses.map( ( response ) => response.status ) ).toEqual( [ 423, 200 ] );
+		wp( 'axle-read-only-mode', 'off' );
+
+		wp( 'axle-read-only-mode', 'on', '--minutes=30', '--scope=content' );
+		const content = await batch();
+		expect( content.status ).toBe( 207 );
+		expect( content.body.responses.map( ( response ) => response.status ) ).toEqual( [ 201, 423 ] );
+		wp( 'axle-read-only-mode', 'off' );
+	} );
+
 	test( 'a freeze stored before scopes existed covers everything', async ( { rest } ) => {
 		wpEval( 'update_option( "axle_read_only_mode_state", array( "active" => true, "start" => time() - 60, "end" => time() + 1800, "reason" => "Old", "by" => 1 ) );' );
 
