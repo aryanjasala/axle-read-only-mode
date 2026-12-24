@@ -109,6 +109,20 @@
       ]
     },
     {
+      "name": "Tools > Read-Only Mode, held submissions downloaded, with a new one since",
+      "setup": [
+        ["eval", "$held = AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->held(); $held->hold( array( 'post' => 1, 'author' => 'Sam', 'email' => 'sam@example.com', 'content' => 'Taken to the new server' ) ); $held->mark_carried( array_column( $held->all(), 'id' ) ); $held->hold( array( 'post' => 1, 'author' => 'Priya', 'email' => 'priya@example.com', 'content' => 'Arrived since' ) );"],
+        ["axle-read-only-mode", "on", "--minutes=90", "--reason=Moving to the new server"]
+      ],
+      "url": "/wp-admin/tools.php?page=axle-read-only-mode",
+      "steps": [{ "click": ".axle-rom-carry summary" }, { "waitFor": "#axle-rom-carry-file" }],
+      "include": [".axle-rom-held"],
+      "cleanup": [
+        ["axle-read-only-mode", "off"],
+        ["option", "delete", "axle_read_only_mode_held"]
+      ]
+    },
+    {
       "name": "Tools > Read-Only Mode, freeze scheduled",
       "setup": [
         ["eval", "AryanX\\Axle\\ReadOnlyMode\\Plugin::instance()->freezer()->freeze( array( 'start' => time() + 3600, 'minutes' => 30, 'reason' => 'Release night' ) );"]
