@@ -205,6 +205,31 @@ final class ScopeTest extends TestCase {
 		$this->assertSame( 'code', $this->options[ BlockedLog::OPTION ][0]['area'] );
 	}
 
+	public function test_a_freeze_of_one_area_checks_each_request_in_a_batch(): void {
+		Functions\when( 'rest_convert_error_to_response' )->alias( static fn( $error ) => new \WP_REST_Response( $error->get_error_message() ) );
+
+		foreach ( array( 'code' => array( '/wp/v2/posts/12', '/wp/v2/widgets/block-2' ), 'content' => array( '/wp/v2/widgets/block-2', '/wp/v2/posts/12' ) ) as $scope => $routes ) {
+			$this->freeze( $scope );
+			$guard = $this->rest_guard();
+			$batch = $this->request( '/batch/v1' );
+
+			$this->assertNull( $guard->guard( null, null, $batch ), $scope );
+			$this->assertNull( $guard->guard( null, null, $this->request( $routes[0] ) ), $scope );
+			$this->assertInstanceOf( \WP_REST_Response::class, $guard->guard( null, null, $this->request( $routes[1] ) ), 'WordPress cannot take an error inside a batch.' );
+
+			$guard->after( null, array(), $batch );
+			$this->assertInstanceOf( \WP_Error::class, $guard->guard( null, null, $this->request( $routes[1] ) ), 'A request after the batch gets an error again.' );
+		}
+	}
+
+	public function test_a_full_freeze_refuses_the_whole_batch(): void {
+		Functions\when( 'rest_convert_error_to_response' )->alias( static fn( $error ) => new \WP_REST_Response( $error->get_error_message() ) );
+		$this->freeze( 'all' );
+
+		$this->assertNotNull( $this->rest_guard()->guard( null, null, $this->request( '/batch/v1' ) ) );
+		$this->assertCount( 1, $this->options[ BlockedLog::OPTION ] );
+	}
+
 	public function test_everything_refuses_both(): void {
 		$this->freeze( 'all' );
 		$guard = $this->rest_guard();
