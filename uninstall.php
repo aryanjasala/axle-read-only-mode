@@ -15,7 +15,7 @@ defined( 'WP_UNINSTALL_PLUGIN' ) || exit;
 function axle_read_only_mode_uninstall_site(): void {
 	global $wpdb;
 
-	foreach ( array( 'state', 'log', 'history', 'settings', 'plans', 'start_findings', 'held', 'waiting' ) as $name ) {
+	foreach ( array( 'state', 'log', 'history', 'settings', 'plans', 'start_findings', 'held', 'held_imported', 'waiting' ) as $name ) {
 		delete_option( 'axle_read_only_mode_' . $name );
 	}
 

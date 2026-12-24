@@ -159,12 +159,49 @@ final class GravityForms implements Service {
 	}
 
 	/**
+	 * A form of this site, when it is one whose entries may be kept.
+	 *
+	 * @param int $form_id Form.
+	 * @return array|null
+	 */
+	public static function form( int $form_id ): ?array {
+		if ( ! self::available() ) {
+			return null;
+		}
+
+		$form = call_user_func( array( '\\GFAPI', 'get_form' ), $form_id );
+
+		return self::keeps( $form ) ? $form : null;
+	}
+
+	/**
+	 * The names of the inputs a form posts, to tell whether it is the same form on another server.
+	 *
+	 * @param array $form The form.
+	 * @return string[] Sorted names.
+	 */
+	public static function field_names( array $form ): array {
+		$names = array();
+		foreach ( (array) ( $form['fields'] ?? array() ) as $field ) {
+			$field  = is_object( $field ) ? get_object_vars( $field ) : (array) $field;
+			$inputs = empty( $field['inputs'] ) || ! is_array( $field['inputs'] ) ? array( $field ) : $field['inputs'];
+			foreach ( $inputs as $input ) {
+				$names[] = 'input_' . str_replace( '.', '_', (string) ( $input['id'] ?? '' ) );
+			}
+		}
+		$names = array_values( array_unique( $names ) );
+		sort( $names );
+
+		return $names;
+	}
+
+	/**
 	 * Whether every field of a form may be kept.
 	 *
 	 * @param mixed $form The form, as GFAPI::get_form() returns it.
 	 * @return bool
 	 */
-	private static function keeps( $form ): bool {
+	public static function keeps( $form ): bool {
 		if ( ! is_array( $form ) || empty( $form['fields'] ) || empty( $form['is_active'] ) || ! empty( $form['is_trash'] ) ) {
 			return false;
 		}
@@ -201,7 +238,7 @@ final class GravityForms implements Service {
 	 * @param array $posted The unslashed post.
 	 * @return array<string, string|string[]>|null Null when nothing was typed or too much.
 	 */
-	private static function fields( array $posted ): ?array {
+	public static function fields( array $posted ): ?array {
 		/** This filter is documented in src/Integrations/ContactForm7.php */
 		$max   = max( 1000, (int) apply_filters( 'axle_read_only_mode_held_form_max_length', 20000 ) );
 		$size  = 0;
@@ -234,7 +271,7 @@ final class GravityForms implements Service {
 	 * @param array $fields Kept inputs.
 	 * @return string
 	 */
-	private static function email( array $fields ): string {
+	public static function email( array $fields ): string {
 		foreach ( $fields as $value ) {
 			if ( is_string( $value ) && is_email( trim( $value ) ) ) {
 				return sanitize_email( trim( $value ) );
@@ -250,7 +287,7 @@ final class GravityForms implements Service {
 	 * @param array $fields Kept inputs.
 	 * @return string
 	 */
-	private static function summary( array $fields ): string {
+	public static function summary( array $fields ): string {
 		$parts = array();
 		foreach ( $fields as $value ) {
 			$parts[] = is_array( $value ) ? implode( ', ', $value ) : $value;

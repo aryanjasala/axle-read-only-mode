@@ -192,12 +192,37 @@ final class ContactForm7 implements Service {
 	}
 
 	/**
+	 * The names of the fields a form has, to tell whether it is the same form on another server.
+	 *
+	 * @param int $form_id Form.
+	 * @return string[]|null Sorted names, or null when there is no such form.
+	 */
+	public static function field_names( int $form_id ): ?array {
+		$form = self::available() ? wpcf7_contact_form( $form_id ) : null;
+		if ( ! is_object( $form ) || ! method_exists( $form, 'scan_form_tags' ) ) {
+			return null;
+		}
+
+		$names = array();
+		foreach ( (array) $form->scan_form_tags() as $tag ) {
+			$name = is_object( $tag ) ? (string) ( $tag->name ?? '' ) : (string) ( $tag['name'] ?? '' );
+			if ( '' !== $name ) {
+				$names[] = $name;
+			}
+		}
+		$names = array_values( array_unique( $names ) );
+		sort( $names );
+
+		return $names;
+	}
+
+	/**
 	 * The posted fields worth keeping: text and lists of text, within a size limit.
 	 *
 	 * @param array $posted Body parameters of the request.
 	 * @return array<string, string|string[]>|null Null when nothing usable or too big.
 	 */
-	private static function fields( array $posted ): ?array {
+	public static function fields( array $posted ): ?array {
 		/**
 		 * Filters the most characters a kept Contact Form 7 entry may hold in all its fields.
 		 *
@@ -233,7 +258,7 @@ final class ContactForm7 implements Service {
 	 * @param array $fields Kept fields.
 	 * @return string
 	 */
-	private static function author( array $fields ): string {
+	public static function author( array $fields ): string {
 		foreach ( array( 'your-name', 'name', 'first-name' ) as $key ) {
 			if ( isset( $fields[ $key ] ) && is_string( $fields[ $key ] ) && '' !== trim( $fields[ $key ] ) ) {
 				return sanitize_text_field( $fields[ $key ] );
@@ -249,7 +274,7 @@ final class ContactForm7 implements Service {
 	 * @param array $fields Kept fields.
 	 * @return string
 	 */
-	private static function email( array $fields ): string {
+	public static function email( array $fields ): string {
 		foreach ( $fields as $name => $value ) {
 			if ( '_' !== $name[0] && is_string( $value ) && is_email( trim( $value ) ) ) {
 				return sanitize_email( trim( $value ) );
@@ -265,7 +290,7 @@ final class ContactForm7 implements Service {
 	 * @param array $fields Kept fields.
 	 * @return string
 	 */
-	private static function summary( array $fields ): string {
+	public static function summary( array $fields ): string {
 		$parts = array();
 		foreach ( $fields as $name => $value ) {
 			if ( '_' !== $name[0] ) {

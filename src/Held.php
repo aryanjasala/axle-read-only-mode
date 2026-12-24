@@ -29,6 +29,7 @@ final class Held implements Service {
 	public const LOCK   = 'axle_read_only_mode_held_lock';
 	public const SWEEP  = 'axle_read_only_mode_held_sweep';
 	public const SITES  = 'axle_read_only_mode_held_sites';
+	public const ADDED  = 'axle_read_only_mode_held_imported';
 
 	/**
 	 * Saved freeze.
@@ -154,22 +155,156 @@ final class Held implements Service {
 		$saved = get_option( self::OPTION, array() );
 		$saved = is_array( $saved ) ? array_values( array_filter( $saved, 'is_array' ) ) : array();
 
-		/**
-		 * Filters how many days a held submission is kept when nobody replays it.
-		 *
-		 * @param int $days Default 30. At least 1.
-		 */
-		$oldest = time() - max( 1, (int) apply_filters( 'axle_read_only_mode_held_retention_days', 30 ) ) * DAY_IN_SECONDS;
+		$oldest = time() - self::retention_days() * DAY_IN_SECONDS;
 		$fresh  = array_values(
 			array_filter(
 				$saved,
 				static function ( array $entry ) use ( $oldest ): bool {
-					return (int) ( $entry['time'] ?? 0 ) >= $oldest;
+					// An old entry someone chose to add from another server counts from the day it was added.
+					return (int) ( $entry['kept_from'] ?? $entry['time'] ?? 0 ) >= $oldest;
 				}
 			)
 		);
 
 		return $fresh;
+	}
+
+	/**
+	 * Days a held submission is kept when nobody replays it.
+	 *
+	 * @return int
+	 */
+	public static function retention_days(): int {
+		/**
+		 * Filters how many days a held submission is kept when nobody replays it.
+		 *
+		 * @param int $days Default 30. At least 1.
+		 */
+		return max( 1, (int) apply_filters( 'axle_read_only_mode_held_retention_days', 30 ) );
+	}
+
+	/**
+	 * Most submissions the list holds.
+	 *
+	 * @return int
+	 */
+	public static function limit(): int {
+		/**
+		 * Filters how many submissions are kept during one freeze.
+		 *
+		 * @param int $limit Default 200.
+		 */
+		return max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) );
+	}
+
+	/**
+	 * Submissions this site is going to send: all but the ones taken to another server.
+	 *
+	 * @return array[]
+	 */
+	public function sendable(): array {
+		return array_values(
+			array_filter(
+				$this->all(),
+				static function ( array $entry ): bool {
+					return empty( $entry['carried'] );
+				}
+			)
+		);
+	}
+
+	/**
+	 * Marks submissions as taken to another server, so this one does not send them, or removes the mark.
+	 *
+	 * @param string[] $ids     Entry IDs.
+	 * @param bool     $carried True to mark, false to send them here after all.
+	 * @return string[]|null The IDs that changed, or null when the list could not be locked.
+	 */
+	public function mark_carried( array $ids, bool $carried = true ): ?array {
+		$changed = array();
+		$locked  = $this->change(
+			static function ( array $all ) use ( $ids, $carried, &$changed ): ?array {
+				foreach ( $all as $index => $entry ) {
+					$id = (string) ( $entry['id'] ?? '' );
+					if ( ! in_array( $id, $ids, true ) || ( ! $carried && empty( $entry['carried'] ) ) ) {
+						continue;
+					}
+
+					if ( $carried ) {
+						$all[ $index ]['carried'] = time();
+					} else {
+						unset( $all[ $index ]['carried'] );
+					}
+					$changed[] = $id;
+				}
+
+				return $changed ? $all : null;
+			}
+		);
+
+		if ( ! $locked ) {
+			return null;
+		}
+
+		if ( $changed && $carried ) {
+			/**
+			 * Fires when held submissions are marked as taken to another server.
+			 *
+			 * @param string[] $ids Entry IDs.
+			 */
+			do_action( 'axle_read_only_mode_held_carried', $changed );
+		}
+
+		if ( $changed && ! $carried && ! $this->state->is_frozen() ) {
+			$this->schedule( 30 );
+		}
+
+		return $changed;
+	}
+
+	/**
+	 * Submissions already added or sent here: hashes of them and when, nothing else.
+	 *
+	 * @return array<string, int>
+	 */
+	public function remembered(): array {
+		$saved = get_option( self::ADDED, array() );
+
+		/**
+		 * Filters how many days the plugin remembers which submissions were added or sent here, so the same file is not added twice.
+		 *
+		 * @param int $days Default 90. At least 1.
+		 */
+		$oldest = time() - max( 1, (int) apply_filters( 'axle_read_only_mode_carry_remember_days', 90 ) ) * DAY_IN_SECONDS;
+
+		return array_filter(
+			is_array( $saved ) ? $saved : array(),
+			static function ( $time ) use ( $oldest ): bool {
+				return (int) $time >= $oldest;
+			}
+		);
+	}
+
+	/**
+	 * Remembers submissions as added or sent here.
+	 *
+	 * @param string[] $keys Entry IDs or content hashes.
+	 */
+	public function remember( array $keys ): void {
+		$keys = array_filter( array_map( 'strval', $keys ) );
+		if ( ! $keys || ! self::lock() ) {
+			return;
+		}
+
+		try {
+			$remembered = $this->remembered();
+			foreach ( $keys as $key ) {
+				$remembered[ $key ] = time();
+			}
+			update_option( self::ADDED, $remembered, false );
+		} finally {
+			self::unlock();
+		}
 	}
 
 	/**
@@ -386,7 +521,7 @@ final class Held implements Service {
 	 * @param string $value The value.
 	 * @return bool
 	 */
-	private static function too_long( string $field, string $value ): bool {
+	public static function too_long( string $field, string $value ): bool {
 		$limits = wp_get_comment_fields_max_lengths();
 
 		/**
@@ -403,10 +538,11 @@ final class Held implements Service {
 	/**
 	 * Keeps one submission to replay later.
 	 *
-	 * @param array $entry type, post, content, and for a comment author, email, url, parent and user. Other plugins add their own keys.
+	 * @param array $entry       type, post, content, and for a comment author, email, url, parent and user. Other plugins add their own keys.
+	 * @param bool  $per_address Whether the per-address limit applies. False for entries an administrator adds from a file.
 	 * @return bool Whether it was kept. False when the list is full.
 	 */
-	public function hold( array $entry ): bool {
+	public function hold( array $entry, bool $per_address = true ): bool {
 		$entry = array_merge(
 			array(
 				'type'  => 'comment',
@@ -418,12 +554,7 @@ final class Held implements Service {
 
 		$hash = md5( wp_json_encode( array( $entry['type'], $entry['post'] ?? 0, $entry['email'] ?? '', $entry['content'] ?? '', $entry['data'] ?? '' ) ) );
 
-		/**
-		 * Filters how many submissions are kept during one freeze.
-		 *
-		 * @param int $limit Default 200.
-		 */
-		$limit = max( 1, (int) apply_filters( 'axle_read_only_mode_held_limit', 200 ) );
+		$limit = self::limit();
 
 		/**
 		 * Filters how many submissions one address may keep during one freeze, so one bot cannot fill the list.
@@ -433,7 +564,7 @@ final class Held implements Service {
 		 * @param int $per_ip Default 20. At least 1.
 		 */
 		$per_ip = max( 1, (int) apply_filters( 'axle_read_only_mode_held_per_ip_limit', 20 ) );
-		$from   = empty( $entry['user'] ) ? (string) ( $entry['ip'] ?? '' ) : '';
+		$from   = $per_address && empty( $entry['user'] ) ? (string) ( $entry['ip'] ?? '' ) : '';
 
 		$entry['hash'] = $hash;
 		$entry['id']   = substr( $hash, 0, 12 ) . dechex( $entry['time'] );
@@ -545,7 +676,7 @@ final class Held implements Service {
 		}
 
 		$this->purge();
-		if ( ! $this->count() ) {
+		if ( ! $this->sendable() ) {
 			return;
 		}
 
@@ -626,7 +757,7 @@ final class Held implements Service {
 			return;
 		}
 
-		if ( $this->state->is_frozen() ) {
+		if ( $this->state->is_frozen() || ! $this->sendable() ) {
 			$this->schedule_sweep();
 
 			return;
@@ -690,7 +821,7 @@ final class Held implements Service {
 		);
 
 		if ( $this->state->is_frozen() ) {
-			$result['left'] = $this->count();
+			$result['left'] = count( $this->sendable() );
 
 			return $result;
 		}
@@ -701,8 +832,9 @@ final class Held implements Service {
 		 * @param int $batch Default 25.
 		 */
 		$batch   = $batch > 0 ? $batch : max( 1, (int) apply_filters( 'axle_read_only_mode_replay_batch', 25 ) );
-		$all     = $this->all();
+		$all     = $this->sendable();
 		$handled = array();
+		$sent    = array();
 
 		foreach ( $all as $index => $entry ) {
 			if ( $index >= $batch ) {
@@ -712,6 +844,8 @@ final class Held implements Service {
 			$done = $this->replay_one( $entry );
 			if ( true === $done ) {
 				++$result['posted'];
+				$sent[]                                     = (string) ( $entry['id'] ?? '' );
+				$sent[]                                     = (string) ( $entry['from'] ?? '' );
 				$handled[ (string) ( $entry['id'] ?? '' ) ] = null;
 			} elseif ( false === $done ) {
 				++$result['dropped'];
@@ -739,15 +873,26 @@ final class Held implements Service {
 					if ( ! array_key_exists( $id, $handled ) ) {
 						$keep[] = $entry;
 					} elseif ( null !== $handled[ $id ] ) {
-						$keep[] = $handled[ $id ];
+						// Only the count of tries changes: a mark set while this batch ran stays.
+						$keep[] = array_merge( $entry, array( 'tries' => $handled[ $id ]['tries'] ) );
 					}
 				}
-				$left = count( $keep );
+				$left = count(
+					array_filter(
+						$keep,
+						static function ( array $entry ): bool {
+							return empty( $entry['carried'] );
+						}
+					)
+				);
 
 				return $keep;
 			}
 		);
 		$result['left'] = $left;
+
+		// A copy of this list on another server must not be added here again after it was sent.
+		$this->remember( $sent );
 
 		/**
 		 * Fires after a run of held submissions was posted.
@@ -1016,6 +1161,7 @@ final class Held implements Service {
 		wp_add_privacy_policy_content(
 			__( 'Axle Read-Only Mode', 'axle-read-only-mode' ),
 			'<p>' . esc_html__( 'A comment sent while the site is frozen is kept with its text, name, email address, website, IP address and browser until the freeze ends. It is then posted as a normal comment and the saved copy is removed. A comment that is never posted is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
+			. '<p>' . esc_html__( 'When a site moves to another server, an administrator can download what is held as a file, with the same details, and add it on the new server. The site does not keep a copy of that file.', 'axle-read-only-mode' ) . '</p>'
 			. '<p>' . esc_html__( 'When "Form entries" is on, a Contact Form 7 or Gravity Forms entry sent while the site is frozen is kept with every field the visitor typed, their IP address and browser, until the freeze ends. It is then sent through the form as normal and the saved copy is removed. An entry that is never sent is removed after 30 days.', 'axle-read-only-mode' ) . '</p>'
 		);
 	}
