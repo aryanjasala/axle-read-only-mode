@@ -130,6 +130,13 @@ add_filter( 'axle_read_only_mode_checks', function ( $checks ) {
 | `axle_read_only_mode_network_end_batch` | filter | `( int $batch )`. Multisite: how many sites are visited per WP-Cron run after a network freeze ends, to post held comments and email the people waiting on each. Default 25, at least 1 |
 | `axle_read_only_mode_held` | action | `( array $entry )`. A submission was kept. Personal data: handle with care |
 | `axle_read_only_mode_held_discarded` | action | `( int $count, string $id )`. Held submissions were discarded without being posted. `$id` is empty for all |
+| `axle_read_only_mode_held_carried` | action | `( array $ids )`. Held submissions were downloaded for another server and are no longer sent from this one |
+| `axle_read_only_mode_held_added` | action | `( array $result )`. Submissions from another server's file were added: `added`, `here`, `cannot`, `old`, `full` |
+| `axle_read_only_mode_carry_entry` | filter | `( array $entry )`. One submission before it goes into the file. Return anything but an array to leave it out and send it from this site. Personal data |
+| `axle_read_only_mode_carry_match` | filter | `( array $match, array $entry )`. Where a submission from a file goes: `ok`, `post` (the post ID on this site) and `reason` when not ok. Personal data |
+| `axle_read_only_mode_carry_types` | filter | `( string[] $types )`. Kinds of submission a file may carry. Default `comment`, `cf7` and `gravityforms`. A file with any other kind is refused |
+| `axle_read_only_mode_carry_max_bytes` | filter | `( int $bytes )`. The largest file that is read. Default 10 MB, at least 1024. PHP's upload limits apply too |
+| `axle_read_only_mode_carry_remember_days` | filter | `( int $days )`. How long added and sent submissions are remembered, so a file is not added twice. Default 90, at least 1 |
 | `axle_read_only_mode_replay_batch` | filter | `( int $batch )`. How many held submissions are posted per run. Default 25 |
 | `axle_read_only_mode_replay_now_seconds` | filter | `( int $seconds )`. How long Post them now keeps posting batches before it stops and says how many are left. Default 20, at least 1 |
 | `axle_read_only_mode_replay_held` | filter | `( bool\|WP_Error\|null $done, array $entry )`. Replay a held submission of another type (a form plugin keeps its own with `hold()`). Return `true` when posted, `false` to drop it, a `WP_Error` to try again later, `null` to leave it to the built-in comment replay |
@@ -407,7 +414,9 @@ wp axle-read-only-mode allowed [--network] [--format=table|csv|json|count]
 wp axle-read-only-mode notify [--enable|--disable] [--to=<emails>] [--events=<list>] [--network]
 wp axle-read-only-mode health [--format=table|json]
 wp axle-read-only-mode proof [--format=table|csv|json|count]
-wp axle-read-only-mode held [list|replay|discard|enable|disable|enable-forms|disable-forms] [--id=<id>] [--format=table|csv|json|count]
+wp axle-read-only-mode held [list|replay|discard|send-here|enable|disable|enable-forms|disable-forms] [--id=<id>] [--format=table|csv|json|count]
+wp axle-read-only-mode held export <file|-> [--all]
+wp axle-read-only-mode held import <file|-> [--dry-run] [--include-old]
 wp axle-read-only-mode waiting [--send|--clear]
 ```
 
@@ -435,6 +444,26 @@ wp axle-read-only-mode on --network --sites=2,5 --minutes=30       # chosen site
 wp axle-read-only-mode off --network
 ```
 
+## Moving held submissions to a new server
+
+A migration copies the database before most held submissions arrive. They stay on the old server, so take them across:
+
+1. Old server, **Tools > Read-Only Mode**: **Download for the new server**. What is downloaded is marked and not sent from the old site. **Send them here after all** removes the mark. Later arrivals are counted, and **Download the new ones** gives only those.
+2. New server, same card: **Add submissions from the old server**. Choose the file and you see each entry, whether it will be added, is already here, or cannot be placed and why. Nothing is written until you press the Add button.
+3. With no freeze running they are sent straight away. During a freeze they are sent when it ends.
+
+With SSH, one line does both without a file:
+
+```sh
+ssh old-server wp axle-read-only-mode held export - | wp axle-read-only-mode held import -
+```
+
+`held export <file>` creates a file only its owner can read, and refuses a folder inside WordPress or a file that exists.
+
+A comment needs its post: the same ID and slug, or else the only published post of that type with that slug. A reply needs the comment it answers. A form entry needs Contact Form 7 or Gravity Forms active, with a form of the same ID and the same fields. A signed-in comment keeps its author only when this site has the same ID and login and the person adding the file may moderate comments; otherwise it is a guest comment. **Download the ones that cannot be placed** gives them back as a file.
+
+The file holds names, email addresses and messages. The download is sent with no-store headers and is never written to the server's disk. An uploaded file is read from PHP's temporary folder and not kept. A file is read as untrusted: known keys only, each value cleaned as a live submission is, HTML always filtered, and a file from a newer version or with an unknown kind of entry is refused whole. Entries older than the retention period are added only when you tick the box (`--include-old`).
+
 ## PHP API
 
 ```php
@@ -456,6 +485,7 @@ $freezer->unfreeze();
 | `axle_read_only_mode_settings` | The allow-list and the email settings |
 | `axle_read_only_mode_held` | Comments kept during a freeze: when, post, name, email, website, text, parent, the visitor's IP address and browser and, for a signed-in commenter, the user ID. Up to 200, removed when posted or discarded, and after 30 days |
 | `axle_read_only_mode_waiting` | User IDs of people who asked to be emailed when the freeze ends. Emptied when the emails go out |
+| `axle_read_only_mode_held_imported` | Hashes of the submissions added from a file or sent from this site, and when. Kept 90 days, so the same file is not added twice |
 | `axle_read_only_mode_replay_cron` (WP-Cron event) | Posts the held comments about 30 seconds after a freeze ends, 25 at a time |
 | `axle_read_only_mode_plans` | The planned freezes: next start, length, scope, repeat days, lead, who planned it. Small, and loaded with every request so a plan starts on time |
 | `axle_read_only_mode_plan_run_<id>_<start>`, `axle_read_only_mode_plan_mail_<id>_<start>` | Mark a plan occurrence as started, or its heads-up email as sent, so busy sites do each once |
@@ -472,7 +502,7 @@ Every logged-in attempt is logged. Anonymous attempts stop being written after t
 
 ## Privacy
 
-The log, the history and the planned freezes hold user IDs (who started or planned a freeze), and the log holds the addresses people tried to post to or that the allow-list let through. If you turn on keeping comments, a comment sent during a freeze is stored with its text, name, email address and website until it is posted or discarded, and the privacy exporter and eraser cover it by email address. A person who asks to be emailed when a freeze ends is stored by user ID until the emails go out, and also covered by the exporter and eraser. If you turn on emails, the recipients are kept in the settings. Query strings are never stored, because they can hold email addresses or tokens. Both take part in **Tools > Export Personal Data** and **Tools > Erase Personal Data**: erasing keeps the entry and removes the person from it. **Settings > Privacy** gets suggested text for your privacy policy.
+The log, the history and the planned freezes hold user IDs (who started or planned a freeze), and the log holds the addresses people tried to post to or that the allow-list let through. If you turn on keeping comments, a comment sent during a freeze is stored with its text, name, email address and website until it is posted or discarded, and the privacy exporter and eraser cover it by email address. A person who asks to be emailed when a freeze ends is stored by user ID until the emails go out, and also covered by the exporter and eraser. If you turn on emails, the recipients are kept in the settings. Query strings are never stored, because they can hold email addresses or tokens. Both take part in **Tools > Export Personal Data** and **Tools > Erase Personal Data**: erasing keeps the entry and removes the person from it. A file of held submissions you download holds their names, email addresses and messages, so keep it private and delete it once it is added. **Settings > Privacy** gets suggested text for your privacy policy.
 
 ## Multisite
 
