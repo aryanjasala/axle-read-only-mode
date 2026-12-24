@@ -446,7 +446,7 @@ final class Carry {
 		);
 
 		foreach ( (array) $found as $comment ) {
-			if ( is_object( $comment ) && $comment->comment_author_email === $entry['email'] && trim( (string) $comment->comment_content ) === $entry['content'] ) {
+			if ( $comment->comment_author_email === $entry['email'] && trim( (string) $comment->comment_content ) === $entry['content'] ) {
 				return true;
 			}
 		}
