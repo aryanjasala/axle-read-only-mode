@@ -124,6 +124,10 @@ final class AdminGuard implements Service {
 		if ( 'admin-post.php' === $pagenow && ToolsPage::ACTION === $action ) {
 			return;
 		}
+		// So must the preview of held submissions from another server, which writes nothing.
+		if ( 'tools.php' === $pagenow && ToolsPage::ACTION === $action && ToolsPage::is_carry_preview() ) {
+			return;
+		}
 		// Asking to be emailed when the freeze ends changes nothing but that person's own wait.
 		if ( 'admin-post.php' === $pagenow && Waiting::ACTION === $action ) {
 			return;

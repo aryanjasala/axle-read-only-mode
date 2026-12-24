@@ -144,3 +144,15 @@
 		flex-basis: auto;
 	}
 }
+
+.axle-rom-carry {
+	margin-top: 12px;
+}
+
+.axle-rom-carry input[type="file"] {
+	max-width: 100%;
+}
+
+.axle-rom-preview textarea[hidden] {
+	display: none;
+}
