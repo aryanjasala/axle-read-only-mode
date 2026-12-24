@@ -8,7 +8,9 @@
 namespace AryanX\Axle\ReadOnlyMode\Cli;
 
 use AryanX\Axle\ReadOnlyMode\AllowList;
+use AryanX\Axle\ReadOnlyMode\Admin\ToolsPage;
 use AryanX\Axle\ReadOnlyMode\BlockedLog;
+use AryanX\Axle\ReadOnlyMode\Carry;
 use AryanX\Axle\ReadOnlyMode\Checks;
 use AryanX\Axle\ReadOnlyMode\Freezer;
 use AryanX\Axle\ReadOnlyMode\Green;
@@ -1037,16 +1039,32 @@ final class Command {
 	}
 
 	/**
-	 * Lists, posts or discards the comments kept while the site was frozen.
+	 * Lists, posts, moves or discards the comments kept while the site was frozen.
 	 *
 	 * Visitors who comment during a freeze are told it is saved. They are
 	 * posted as normal comments (moderation and spam checks apply) shortly after
 	 * the freeze ends, and `replay` does it now.
 	 *
+	 * Moving to a new server: `export` on the old one writes a file and stops
+	 * sending what is in it, and `import` on the new one adds what is not there
+	 * yet. The file holds names, email addresses and messages.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [<task>]
-	 * : list (default), replay, discard, enable, disable, enable-forms or disable-forms. Enable and disable turn on keeping comments during a freeze. The forms tasks do the same for Contact Form 7 and Gravity Forms entries.
+	 * : list (default), replay, discard, export, import, send-here, enable, disable, enable-forms or disable-forms. Enable and disable turn on keeping comments during a freeze. The forms tasks do the same for Contact Form 7 and Gravity Forms entries. send-here sends the exported ones from this site after all.
+	 *
+	 * [<file>]
+	 * : For export and import: the file, or - for standard output and input. Export never writes inside the WordPress folder or over a file.
+	 *
+	 * [--all]
+	 * : For export: also what an earlier export took.
+	 *
+	 * [--dry-run]
+	 * : For import: show what would be added and write nothing.
+	 *
+	 * [--include-old]
+	 * : For import: also add entries older than the retention period.
 	 *
 	 * [--id=<id>]
 	 * : For discard: one entry. Without it, every held comment is discarded.
@@ -1063,6 +1081,8 @@ final class Command {
 	 *     wp axle-read-only-mode held replay
 	 *     wp axle-read-only-mode held enable
 	 *     wp axle-read-only-mode held discard --id=3fa9c2d41b7e66a1
+	 *     wp axle-read-only-mode held export ~/held.json
+	 *     ssh old-server wp axle-read-only-mode held export - | wp axle-read-only-mode held import -
 	 *
 	 * @param array $args       Positional arguments.
 	 * @param array $assoc_args Named arguments.
@@ -1077,6 +1097,27 @@ final class Command {
 
 			$result = $this->held->replay();
 			\WP_CLI::success( sprintf( 'Posted %1$d, dropped %2$d, %3$d left.', $result['posted'], $result['dropped'], $result['left'] ) );
+			return;
+		}
+
+		if ( 'export' === $task ) {
+			$this->export_held( (string) ( $args[1] ?? '' ), ! empty( $assoc_args['all'] ) );
+			return;
+		}
+
+		if ( 'import' === $task ) {
+			$this->import_held( (string) ( $args[1] ?? '' ), ! empty( $assoc_args['dry-run'] ), ! empty( $assoc_args['include-old'] ) );
+			return;
+		}
+
+		if ( 'send-here' === $task ) {
+			$ids     = array_map( 'strval', array_column( $this->held->all(), 'id' ) );
+			$changed = $this->held->mark_carried( $ids, false );
+			if ( null === $changed ) {
+				\WP_CLI::error( 'The held list was busy. Try again.' );
+			}
+
+			\WP_CLI::success( sprintf( '%d will be sent from this site.', count( $changed ) ) );
 			return;
 		}
 
@@ -1099,7 +1140,7 @@ final class Command {
 		}
 
 		if ( 'list' !== $task ) {
-			\WP_CLI::error( 'Unknown task. Use list, replay, discard, enable, disable, enable-forms or disable-forms.' );
+			\WP_CLI::error( 'Unknown task. Use list, replay, discard, export, import, send-here, enable, disable, enable-forms or disable-forms.' );
 		}
 
 		$rows = array_map(
@@ -1111,12 +1152,143 @@ final class Command {
 					'post'    => (int) ( $entry['post'] ?? 0 ),
 					'author'  => (string) ( $entry['author'] ?? '' ),
 					'content' => wp_trim_words( (string) ( $entry['content'] ?? '' ), 12 ),
+					'carried' => empty( $entry['carried'] ) ? '' : 'yes',
 				);
 			},
 			$this->held->all()
 		);
 
-		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'id', 'time', 'type', 'post', 'author', 'content' ) );
+		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'id', 'time', 'type', 'post', 'author', 'content', 'carried' ) );
+	}
+
+	/**
+	 * Writes the held submissions for another server, then marks them as taken.
+	 *
+	 * @param string $path File, or - for standard output.
+	 * @param bool   $all  Also what an earlier export took.
+	 */
+	private function export_held( string $path, bool $all ): void {
+		if ( '' === $path ) {
+			\WP_CLI::error( 'Say where: held export <file>, or - for standard output.' );
+		}
+
+		$file = ( new Carry( $this->held ) )->build( $all );
+		if ( ! $file['ids'] ) {
+			// Standard output stays a valid, empty file for a pipe.
+			if ( '-' === $path ) {
+				\WP_CLI::line( Carry::encode( array() ) );
+				return;
+			}
+
+			\WP_CLI::success( 'Nothing new to export. No file was written.' );
+			return;
+		}
+
+		if ( '-' === $path ) {
+			\WP_CLI::line( $file['json'] );
+		} else {
+			$problem = self::write_private( $path, $file['json'] );
+			if ( '' !== $problem ) {
+				\WP_CLI::error( $problem );
+			}
+		}
+
+		if ( null === $this->held->mark_carried( $file['ids'] ) ) {
+			\WP_CLI::error( 'The file is written, but the held list was busy and nothing was marked. This site would send them too. Run export --all again.' );
+		}
+
+		if ( '-' !== $path ) {
+			\WP_CLI::success( sprintf( 'Exported %d. They are no longer sent from this site. The file holds personal data.', count( $file['ids'] ) ) );
+		}
+	}
+
+	/**
+	 * Writes a new file only its owner can read, outside the WordPress folders.
+	 *
+	 * @param string $path    Where.
+	 * @param string $content What.
+	 * @return string Why it was not written, empty when it was.
+	 */
+	private static function write_private( string $path, string $content ): string {
+		$folder = realpath( dirname( $path ) );
+		if ( false === $folder ) {
+			return 'That folder does not exist.';
+		}
+
+		foreach ( array( ABSPATH, defined( 'WP_CONTENT_DIR' ) ? WP_CONTENT_DIR : ABSPATH ) as $public ) {
+			$public = realpath( $public );
+			if ( false !== $public && 0 === strpos( $folder . '/', rtrim( $public, '/' ) . '/' ) ) {
+				return 'That folder is inside WordPress, where the web server may hand the file to anyone. Choose one outside it.';
+			}
+		}
+
+		$mask = umask( 0077 );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen, WordPress.PHP.NoSilencedErrors.Discouraged -- A file the person at the terminal asked for. "x" never overwrites or follows a link.
+		$handle = @fopen( $folder . '/' . basename( $path ), 'x' );
+		umask( $mask );
+		if ( ! $handle ) {
+			return 'The file could not be created. A file of that name may be there already.';
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_fwrite
+		$written = fwrite( $handle, $content );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+		fclose( $handle );
+
+		return strlen( $content ) === $written ? '' : 'The file could not be written whole. Delete it and try again.';
+	}
+
+	/**
+	 * Adds held submissions from another server's file.
+	 *
+	 * @param string $path        File, or - for standard input.
+	 * @param bool   $dry_run     Write nothing.
+	 * @param bool   $include_old Also entries past the retention period.
+	 */
+	private function import_held( string $path, bool $dry_run, bool $include_old ): void {
+		$source = '-' === $path ? 'php://stdin' : $path;
+		if ( '' === $path || ( '-' !== $path && ! is_file( $path ) ) ) {
+			\WP_CLI::error( 'Say which file: held import <file>, or - for standard input.' );
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents, WordPressVIPMinimum.Performance.FetchingRemoteData.FileGetContentsUnknown -- A local file or the pipe, read no further than the size limit.
+		$text    = (string) file_get_contents( $source, false, null, 0, Carry::max_bytes() + 1 );
+		$carry   = new Carry( $this->held );
+		$entries = $carry->read( $text );
+		if ( is_wp_error( $entries ) ) {
+			\WP_CLI::error( $entries->get_error_message() );
+		}
+
+		$rows = $carry->plan( $entries, $include_old );
+		\WP_CLI\Utils\format_items(
+			'table',
+			array_map(
+				static function ( array $row ): array {
+					return array(
+						'time'   => gmdate( 'Y-m-d H:i:s', (int) $row['entry']['time'] ),
+						'type'   => (string) $row['entry']['type'],
+						'author' => (string) $row['entry']['author'],
+						'status' => (string) $row['status'],
+						'reason' => (string) $row['reason'],
+					);
+				},
+				$rows
+			),
+			array( 'time', 'type', 'author', 'status', 'reason' )
+		);
+
+		if ( $dry_run ) {
+			\WP_CLI::success( sprintf( 'Nothing was written. %d would be added.', count( array_keys( array_column( $rows, 'status' ), 'add', true ) ) ) );
+			return;
+		}
+
+		$result = $carry->add( $rows );
+		$sent   = 0;
+		if ( $result['added'] && ! $this->state->is_frozen() ) {
+			$sent = ToolsPage::replay_held_batches( $this->held )['posted'];
+		}
+
+		\WP_CLI::success( sprintf( 'Added %1$d, sent %2$d now. Already here %3$d, cannot be placed %4$d, too old %5$d, no room %6$d.', $result['added'], $sent, $result['here'], $result['cannot'], $result['old'], $result['full'] ) );
 	}
 
 	/**
