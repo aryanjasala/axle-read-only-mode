@@ -3,7 +3,7 @@
  * Plugin Name:       Axle Read-Only Mode
  * Plugin URI:        https://axlewp.com/plugins/axle-read-only-mode/
  * Description:       Moving or deploying a site? Make it read-only: visitors still browse, while edits, new orders and comments are stopped until you are done.
- * Version:           3.7.1
+ * Version:           3.8.0
  * Requires at least: 6.6
  * Requires PHP:      7.4
  * Author:            Aryan Jasala
@@ -19,7 +19,7 @@ namespace AryanX\Axle\ReadOnlyMode;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION     = '3.7.1';
+const VERSION     = '3.8.0';
 const PLUGIN_FILE = __FILE__;
 
 // PSR-4: AryanX\Axle\ReadOnlyMode\Foo\Bar lives in src/Foo/Bar.php.
